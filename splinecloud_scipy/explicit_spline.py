@@ -193,6 +193,7 @@ class NdBsplExplicit:
         points = np.asarray(points, dtype=float)
         if self.ndim == 1 and points.ndim <= 1:
             points = points.reshape(-1, 1)
+        points = np.atleast_2d(points)          ## one point given flat: (ndim,) -> (1, ndim)
         xs = np.clip(self._to_scaled(points), self._domain[:, 0], self._domain[:, 1])
         outside = self._outside(self._to_scaled(points))
 
@@ -200,7 +201,10 @@ class NdBsplExplicit:
                              for d in range(self.ndim)])
         if self.log_y:
             g = g * (np.power(10.0, self._raw(xs)) * math.log(10))[:, None]
-        g = np.where(self.log_x, g / (points * math.log(10)), g)
+        ## d/dx = d/dlog10(x) / (x ln 10) on log axes only (dividing every axis would warn
+        ## at x = 0 on a linear one)
+        if self.log_x.any():
+            g[:, self.log_x] = g[:, self.log_x] / (points[:, self.log_x] * math.log(10))
         g[outside] = np.nan
         return g
 
