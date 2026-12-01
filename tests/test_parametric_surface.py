@@ -645,6 +645,25 @@ class TestExtrapolation(unittest.TestCase):
         x1_b, x2_b, _ = surf_steep(1.0, 0.5)
         y_val = surf_steep.eval_point(x1_b + 0.01, x2_b, extrapolate=True, limit_steepness=True)
         self.assertIsNone(y_val)
+        ## the threshold is the one passed (it was once fixed at 10): a generous one accepts
+        y_val = surf_steep.eval_point(x1_b + 0.01, x2_b, extrapolate=True, limit_steepness=True,
+                                      steepness_threshold=1e6)
+        self.assertIsNotNone(y_val)
+
+    def test_extrapolation_orders(self):
+        ## beyond the x1 = 1 edge: the boundary value (order 0), its tangent plane (order 1)
+        ## and the second-order expansion (the default)
+        x1, x2 = 1.1, 0.5
+        y_b, (g1, _g2) = self.surf.eval_point(1.0, x2, compute_gradients=True)
+        orders = [self.surf.eval_point(x1, x2, extrapolate=True, extrapolation_order=order)
+                  for order in (0, 1, 2)]
+        self.assertAlmostEqual(orders[0], y_b, places=6)
+        self.assertAlmostEqual(orders[1], y_b + g1 * 0.1, places=6)
+        self.assertAlmostEqual(self.surf.eval_point(x1, x2, extrapolate=True), orders[2])
+        self.assertNotAlmostEqual(orders[2], orders[1], places=4)   ## the curvature term
+        y, gradient = self.surf.eval_point(x1, x2, extrapolate=True, compute_gradients=True,
+                                           extrapolation_order=0)
+        self.assertEqual(gradient, (0.0, 0.0))
 
     def test_g0_continuity_at_boundary(self):
         # Sample a sequence of (x, y) points crossing from inside to outside

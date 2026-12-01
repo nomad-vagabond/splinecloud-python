@@ -220,6 +220,15 @@ class VolumeModelTests(unittest.TestCase):
         self.assertTrue(np.isnan(volume(0.5, 0.6, 30.0, extrapolate="polynomial")))
         self.assertTrue(np.isnan(volume(0.5, 0.6, 13.0, extrapolate="polynomial",
                                         max_x3_distance=0.1)))
+        ## beyond the cross-sections' (x1, x2) range the same policy applies
+        self.assertTrue(np.isnan(volume(-0.2, 0.6, 9.0)))
+        self.assertAlmostEqual(volume(-0.2, 0.6, 9.0, extrapolate="clamp"),
+                               volume.slice_at(9.0)(-0.2, 0.6, extrapolate="clamp"),
+                               delta=1e-12)
+        self.assertTrue(np.isfinite(volume(-0.2, 0.6, 9.0, extrapolate="clamp")))
+        ## tuning arguments reach the cross-sections
+        self.assertAlmostEqual(volume(0.5, 0.6, 9.0, tol=1e-12, max_iter=80),
+                               volume(0.5, 0.6, 9.0), delta=1e-9)
         grid = volume.eval_grid([0.5], [0.6], [9.0, 14.0])
         self.assertTrue(np.isfinite(grid[0, 0, 0]) and np.isnan(grid[0, 0, 1]))
         with self.assertRaises(ValueError):

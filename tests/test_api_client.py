@@ -190,6 +190,10 @@ class CurveTests(unittest.TestCase):
         np.testing.assert_array_equal(curve.excluded_points, [False, True, False])
         self.assertEqual(len(responses.calls), 2)       ## the curve and its subset only
 
+    def test_version_and_user_agent(self):
+        from splinecloud import __version__
+        self.assertEqual(USER_AGENT, f"splinecloud-python/{__version__}")
+
     @responses.activate
     def test_wrong_forms(self):
         ## an explicit curve without the explicit schema (a server ignoring spline=native)
@@ -307,6 +311,13 @@ class LoftedSurfaceTests(unittest.TestCase):
         self.assertTrue(np.isnan(surface(9.0, 1.0, extrapolate="linear", max_distance=0.5)))
         self.assertTrue(np.isfinite(surface(5.0, 1.0, extrapolate="linear",
                                             max_distance=0.5)))
+        ## the other limits: a plane has no curvature (any curvature ratio passes); its
+        ## boundary gradient is its characteristic one, steeper than a tiny steepness limit
+        self.assertTrue(np.isfinite(surface(5.0, 1.0, extrapolate="polynomial",
+                                            max_curvature_ratio=0.01)))
+        self.assertTrue(np.isnan(surface(5.0, 1.0, extrapolate="linear", max_steepness=1e-6)))
+        self.assertTrue(np.isfinite(surface(5.0, 1.0, extrapolate="linear",
+                                            max_steepness=1e6)))
         ## the loading policy is the model's default
         responses.add(responses.GET, self.URL, json=lofted_level_response(), status=200)
         clamped = load_model("srf_lofted000001", extrapolate="clamp")
