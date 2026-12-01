@@ -3,9 +3,9 @@ requires      = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "splinecloud-scipy"
-version = "1.4.0"
-description = "A SplineCloud client based on SciPy."
+name = "splinecloud"
+version = "2.0.0"
+description = "SplineCloud client for Python: load and evaluate spline models and data."
 readme = "README.md"
 authors = [{ name = "Vadym Pasko", email = "vadym@splinecloud.com" }]
 license = { file = "LICENSE" }
@@ -14,7 +14,8 @@ classifiers = [
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
 ]
-keywords = ["splinecloud", "spline", "BSpline", "interpolation", "regression", "curve fitting"]
+keywords = ["splinecloud", "spline", "BSpline", "interpolation", "regression", "curve fitting",
+            "surface", "hypersurface", "n-d"]
 dependencies = ['numpy', 'scipy>=1.12', 'requests']
 requires-python = ">=3.9"
 
@@ -23,4 +24,5 @@ dev = ["responses", "mypy"]
 test = ["responses", "matplotlib", "mypy"]
 
 [project.urls]
-Homepage = "https://github.com/nomad-vagabond/splinecloud-scipy"
+Homepage = "https://splinecloud.com"
+Repository = "https://github.com/nomad-vagabond/splinecloud-python"

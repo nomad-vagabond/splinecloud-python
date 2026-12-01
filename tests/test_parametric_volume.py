@@ -12,7 +12,7 @@ import unittest
 import numpy as np
 import responses
 
-from splinecloud_scipy import (
+from splinecloud import (
     SPLINECLOUD_API_URL,
     ParametricBivariateSpline,
     ParametricSplineVolume,

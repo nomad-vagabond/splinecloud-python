@@ -2,7 +2,7 @@ import unittest
 import responses
 import numpy as np
 
-from splinecloud_scipy import (
+from splinecloud import (
     load_subset, 
     load_spline, 
     load_spline_surface, 
@@ -23,6 +23,8 @@ from splinecloud_scipy import (
     MultivariateRelation,
 )
 from responses import matchers
+
+from splinecloud.api_client import USER_AGENT
 
 
 class APIClientTests(unittest.TestCase):
@@ -115,9 +117,10 @@ class APIClientTests(unittest.TestCase):
                        "scales": ["Linear", "Linear"], "extrapolation": "none"},
             "subset_uid": "sbt_1234567890abcdef", "scale_x": "Linear", "scale_y": "Linear"
         }
-        ## the client must ask for the native representation
+        ## the client must ask for the native representation, and identify itself
         responses.add(responses.GET, curve_url, json=spline_response, status=200,
-                      match=[matchers.query_param_matcher({"spline": "native"})])
+                      match=[matchers.query_param_matcher({"spline": "native"}),
+                             matchers.header_matcher({"User-Agent": USER_AGENT})])
         spline = load_spline("spl_K5t56P5bormJ")
 
         self.assertIsInstance(spline, ExplicitUnivariateSpline)
@@ -126,8 +129,8 @@ class APIClientTests(unittest.TestCase):
         self.assertTrue(callable(spline.load_data))
 
     @responses.activate
-    def test_load_spline_explicit_from_legacy_server(self):
-        ## a server without spline=native support returns the Greville embedding
+    def test_load_spline_explicit_in_legacy_form(self):
+        ## an explicit curve without the explicit schema (a server ignoring spline=native)
         curve_url = SPLINECLOUD_API_URL + '/curves/spl_K5t56P5bormJ/'
         spline_response = {
             "uid": "spl_K5t56P5bormJ", "form": "explicit",
@@ -135,10 +138,8 @@ class APIClientTests(unittest.TestCase):
             "subset_uid": "sbt_1234567890abcdef", "scale_x": "Linear", "scale_y": "Linear"
         }
         responses.add(responses.GET, curve_url, json=spline_response, status=200)
-        spline = load_spline("spl_K5t56P5bormJ")
-
-        self.assertIsInstance(spline, ParametricUnivariateSpline)
-        self.assertAlmostEqual(spline.eval(0.25), 0.5)
+        with self.assertRaises(ValueError):
+            load_spline("spl_K5t56P5bormJ")
 
     @responses.activate
     def test_load_spline_unknown_form(self):

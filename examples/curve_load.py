@@ -1,4 +1,4 @@
-from splinecloud_scipy import load_spline
+from splinecloud import load_spline
 import numpy as np
 import matplotlib.pyplot as plt
 

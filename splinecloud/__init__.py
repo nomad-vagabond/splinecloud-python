@@ -1,3 +1,4 @@
+from ._version import __version__
 from .api_client import (load_model, load_spline, load_subset, load_spline_surface, SPLINECLOUD_API_URL,
                          SplineSurface, ExplicitSplineSurface, melt_grid, stack_subsets, role_variables,
                          load_spline_hypersurface, load_multivariate_relation,

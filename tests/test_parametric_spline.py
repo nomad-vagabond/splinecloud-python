@@ -4,7 +4,7 @@ import numpy as np
 from scipy.interpolate import splev
 import responses
 
-from splinecloud_scipy import ParametricUnivariateSpline
+from splinecloud import ParametricUnivariateSpline
 
 
 class TestParametricUnivariateSplineDegree1(unittest.TestCase):

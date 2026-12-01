@@ -1,4 +1,8 @@
-# Building and Releasing a New Version of `splinecloud-scipy`
+# Building and Releasing a New Version of `splinecloud`
+
+The package was named `splinecloud-scipy` (import `splinecloud_scipy`) up to 1.4.0; from
+2.0.0 it is `splinecloud` (import `splinecloud`), a separate project on PyPI.
+Versions follow the git tags `vX.Y.Z`, created and pushed by the maintainer only.
 
 
 ## 1. Check Virtual Environment Setup
@@ -20,7 +24,7 @@ pip install -e .
 Verify that Python imports the package from the local source tree:
 
 ```bash
-python -c "import splinecloud_scipy; print(splinecloud_scipy.__file__)"
+python -c "import splinecloud; print(splinecloud.__file__)"
 ```
 
 The reported path should point to the repository directory.
@@ -53,22 +57,22 @@ Update the version in `pyproject.toml`.
 Example:
 
 ```TOML
-version = "1.x.y"
+version = "2.x.y"
 ```
 
 ## 4. Commit changes
 
 ```bash
 git add pyproject.toml
-git commit -m "Elevate version to v1.x.y"
+git commit -m "Elevate version to v2.x.y"
 git push origin main
 ```
 
 ## 5. Create and push a Git tag
 
 ```bash
-git tag v1.x.y
-git push origin v1.x.y
+git tag v2.x.y
+git push origin v2.x.y
 ```
 
 Verify:
@@ -95,8 +99,8 @@ Expected output:
 
 ```text
 dist/
-├── splinecloud_scipy-1.x.y.tar.gz
-└── splinecloud_scipy-1.x.y-py3-none-any.whl
+├── splinecloud-2.x.y.tar.gz
+└── splinecloud-2.x.y-py3-none-any.whl
 ```
 
 ## 7. Upload to TestPyPI
@@ -120,13 +124,13 @@ Install the package from TestPyPI:
 pip install \
   -i https://test.pypi.org/simple \
   --extra-index-url https://pypi.org/simple \
-  splinecloud-scipy==1.x.y
+  splinecloud==2.x.y
 ```
 
 Verify:
 
 ```bash
-python -c "import splinecloud_scipy; print(splinecloud_scipy.__version__)"
+python -c "import splinecloud; print(splinecloud.__version__)"
 ```
 
 ## 9. Upload to PyPI (from work environment)
@@ -144,13 +148,13 @@ twine upload dist/*
 ```bash
 deactivate
 source .testenv/bin/activate
-pip install --upgrade splinecloud-scipy
-python -c "import splinecloud_scipy; print(splinecloud_scipy.__version__)"
+pip install --upgrade splinecloud
+python -c "import splinecloud; print(splinecloud.__version__)"
 ```
 
 ## Notes
 
 * Always increase the version number before building.
 * A version already uploaded to PyPI/TestPyPI cannot be uploaded again.
-* If a release contains errors, create a new version (e.g. `1.X.Z`) instead of reusing an existing version number.
+* If a release contains errors, create a new version (e.g. `2.X.Z`) instead of reusing an existing version number.
 * Keep virtual environments (`.workvenv`, `.testvenv`) outside package discovery or exclude them from packaging.

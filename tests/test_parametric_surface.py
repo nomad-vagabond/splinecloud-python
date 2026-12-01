@@ -3,7 +3,7 @@ import unittest, time
 import numpy as np
 from scipy.interpolate import splev, bisplev
 
-from splinecloud_scipy import ParametricBivariateSpline
+from splinecloud import ParametricBivariateSpline
 
 
 # =============================================================================

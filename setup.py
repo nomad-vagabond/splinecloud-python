@@ -1,3 +1,3 @@
 from setuptools import setup, find_packages
 
-setup(packages=find_packages(include=["splinecloud_scipy", "splinecloud_scipy.*"]),)
+setup(packages=find_packages(include=["splinecloud", "splinecloud.*"]),)

@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 from scipy.interpolate import UnivariateSpline, NdBSpline
 
-from splinecloud_scipy import (NdBsplExplicit, ExplicitUnivariateSpline, ParametricUnivariateSpline,
+from splinecloud import (NdBsplExplicit, ExplicitUnivariateSpline, ParametricUnivariateSpline,
                                ParametricBivariateSpline)
 
 

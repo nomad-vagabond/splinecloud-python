@@ -7,9 +7,17 @@ from .parametric_spline import ParametricUnivariateSpline
 from .explicit_spline import ExplicitUnivariateSpline, NdBsplExplicit
 from .parametric_spline_surface import ParametricBivariateSpline
 from .parametric_spline_volume import ParametricSplineVolume
+from ._version import __version__
 
 
 SPLINECLOUD_API_URL = "https://splinecloud.com/api"
+## identifies the client and its version to the API (usage statistics only)
+USER_AGENT = "splinecloud-python/{}".format(__version__)
+
+
+def _get(url, params=None):
+    """GET from the SplineCloud API with the client's User-Agent."""
+    return requests.get(url, params=params, headers={"User-Agent": USER_AGENT})
 
 
 SPLINE_FORMS = ("parametric", "explicit")
@@ -95,8 +103,7 @@ class SplineSurface(_SurfaceMetadataMixin, ParametricBivariateSpline):
     """
     A lofted (parametric) spline surface from the SplineCloud API: a
     ParametricBivariateSpline with SplineCloud metadata. The payload is the parametric
-    surface schema v1: control net in role order [x1, x2, y], scales [x1, x2, y] (needs
-    splinecloud-scipy >= 1.5; earlier versions read the old [x1, y, x2] order).
+    surface schema v1: control net in role order [x1, x2, y], scales [x1, x2, y].
     """
     def __init__(self, data):
         sp = data["spline"]
@@ -153,7 +160,7 @@ class SplineSurface(_SurfaceMetadataMixin, ParametricBivariateSpline):
 class ExplicitSplineSurface(_SurfaceMetadataMixin, NdBsplExplicit):
     """
     A fitted (explicit) spline surface y = f(x1, x2) from the SplineCloud API
-    (``form == "explicit"``, explicit schema v1 with nx = 2; needs splinecloud-scipy >= 1.5).
+    (``form == "explicit"``, explicit schema v1 with nx = 2).
 
     Evaluated directly - no inversion of a parametric map. Drop-in for SplineSurface:
     ``eval(x1, x2)`` keeps the legacy meaning (a scalar for scalar inputs, an outer-product
@@ -235,7 +242,7 @@ class ExplicitSplineSurface(_SurfaceMetadataMixin, NdBsplExplicit):
         if not self.relation_uid:
             raise ValueError("This surface has no relation to load")
         url = SPLINECLOUD_API_URL + "/relations/bivariate/fitted/{}/".format(self.relation_uid)
-        response = requests.get(url, params={"spline": "native"})
+        response = _get(url, params={"spline": "native"})
         response.raise_for_status()
         return json.loads(response.content)
 
@@ -355,7 +362,7 @@ def _mask(values, n_points):
 class SplineHyperSurface(NdBsplExplicit):
     """
     A fitted spline hypersurface y = f(x1, ..., xn), n >= 3, from the SplineCloud API
-    (``hsf_`` uids; explicit schema v1 with nx >= 3; needs splinecloud-scipy >= 1.5).
+    (``hsf_`` uids; explicit schema v1 with nx >= 3).
 
     An NdBsplExplicit with SplineCloud metadata. Inputs are in the order of
     ``input_labels`` (the relation's input columns). Evaluation:
@@ -447,7 +454,7 @@ class SplineHyperSurface(NdBsplExplicit):
             raise ValueError("This hypersurface has no relation to load")
         url = SPLINECLOUD_API_URL + "/relations/multivariate/fitted/{}/".format(
             self.relation_uid)
-        response = requests.get(url, params={"spline": "native"})
+        response = _get(url, params={"spline": "native"})
         response.raise_for_status()
         return json.loads(response.content)
 
@@ -538,8 +545,8 @@ class MultivariateRelation:
 class SplineVolume(ParametricSplineVolume):
     """
     A lofted spline volume y = f(x1, x2, x3) from the SplineCloud API (``hsf_`` uids with
-    ``form == "parametric"``; the parametric volume schema v1, C.7; needs
-    splinecloud-scipy >= 1.5): a ParametricSplineVolume with SplineCloud metadata.
+    ``form == "parametric"``; the parametric volume schema v1, C.7): a
+    ParametricSplineVolume with SplineCloud metadata.
 
     It is lofted through 2-D models (``stations``: ``[{"x3", "surface_uid"}]`` in x3
     order, those of its last build) and reproduces each of them at its x3. Inputs are
@@ -753,7 +760,7 @@ def load_subset(subset_id_or_url):
             raise ValueError("Wrong subset id was specified")
         url = SPLINECLOUD_API_URL + "/subsets/{}/".format(subset_id)
 
-    response = requests.get(url)
+    response = _get(url)
     subset_raw = json.loads(response.content)['table']
     columns = list(subset_raw.keys())
 
@@ -785,8 +792,8 @@ def load_spline(curve_id_or_url):
         url = SPLINECLOUD_API_URL+"/curves/{}/".format(curve_id)
 
     ## spline=native: explicit curves come in the explicit schema (v1); parametric ones are
-    ## unchanged. Servers that don't know the parameter return the legacy parametric form.
-    response = requests.get(url, params={"spline": "native"})
+    ## unchanged (without it the API returns every curve in the legacy parametric form)
+    response = _get(url, params={"spline": "native"})
     curve = json.loads(response.content)
 
     form = curve.get('form', 'parametric')
@@ -794,13 +801,14 @@ def load_spline(curve_id_or_url):
 
     if form not in ('explicit', 'parametric'):
         raise ValueError(f"Unsupported spline form '{form}'. "
-                         "Upgrade splinecloud-scipy to load this curve.")
+                         "Upgrade splinecloud to load this curve.")
 
-    if form == 'explicit' and 'v' in curve_params:
+    if form == 'explicit':
+        if 'v' not in curve_params:
+            raise ValueError("The server returned this explicit curve in the legacy "
+                             "parametric form instead of the explicit schema.")
         spline = ExplicitUnivariateSpline.from_json(curve_params)
     else:
-        ## parametric curves, and explicit curves from a server without spline=native
-        ## support (their exact Greville embedding evaluates to the same y(x))
         t = np.array(curve_params['t'])
         c = np.array(curve_params['c'])
         tcck = t, c[:, 0], c[:, 1], curve_params['k']
@@ -840,14 +848,14 @@ def load_spline_surface(surface_id_or_url, extrapolation=None):
             raise ValueError("Wrong surface id was specified")
         url = SPLINECLOUD_API_URL + "/surfaces/{}/".format(surface_id)
 
-    response = requests.get(url, params={"spline": "native"})
+    response = _get(url, params={"spline": "native"})
     response.raise_for_status()
     data = json.loads(response.content)
 
     form = data.get("form", "parametric")
     if form not in SPLINE_FORMS:
         raise ValueError(f"Unsupported spline form '{form}'. "
-                         "Upgrade splinecloud-scipy to load this surface.")
+                         "Upgrade splinecloud to load this surface.")
     if form == "explicit":
         return ExplicitSplineSurface(data, extrapolation=extrapolation)
     return SplineSurface(data)
@@ -882,7 +890,7 @@ def load_spline_hypersurface(hypersurface_id_or_url, extrapolation=None):
     Raises ValueError for a spline form this version doesn't know.
     """
     url = _api_url(hypersurface_id_or_url, "hsf_", "hypersurfaces", "hypersurface")
-    response = requests.get(url, params={"spline": "native"})
+    response = _get(url, params={"spline": "native"})
     response.raise_for_status()
     data = json.loads(response.content)
 
@@ -892,7 +900,7 @@ def load_spline_hypersurface(hypersurface_id_or_url, extrapolation=None):
     if form == "parametric":
         return SplineVolume(data)
     raise ValueError(f"Unsupported hypersurface form '{form}'. "
-                     "Upgrade splinecloud-scipy to load this hypersurface.")
+                     "Upgrade splinecloud to load this hypersurface.")
 
 
 def load_multivariate_relation(relation_id_or_url, extrapolation=None):
@@ -905,7 +913,7 @@ def load_multivariate_relation(relation_id_or_url, extrapolation=None):
     """
     url = _api_url(relation_id_or_url, "drn_", "relations/multivariate/fitted",
                    "multivariate relation")
-    response = requests.get(url, params={"spline": "native"})
+    response = _get(url, params={"spline": "native"})
     response.raise_for_status()
     return MultivariateRelation(json.loads(response.content), extrapolation=extrapolation)
 
@@ -920,7 +928,7 @@ def load_lofted_relation_3d(relation_id_or_url):
     """
     url = _api_url(relation_id_or_url, "lr3_", "relations/multivariate/lofted",
                    "lofted 3D relation")
-    response = requests.get(url, params={"spline": "native"})
+    response = _get(url, params={"spline": "native"})
     response.raise_for_status()
     return LoftedRelation3D(json.loads(response.content))
 
