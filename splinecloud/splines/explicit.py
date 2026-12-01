@@ -4,8 +4,8 @@ from typing import Sequence, Union
 import numpy as np
 from scipy.interpolate import BSpline
 
-from .parametric_spline import ParametricUnivariateSpline
-from .parametric_spline_surface import ParametricBivariateSpline
+from .parametric_curve import ParametricCurve
+from .parametric_surface import ParametricSurface
 
 
 LOG_SCALE = "Logarithmic"
@@ -15,7 +15,7 @@ EXTRAPOLATION_POLICIES = ("none", "linear", "clamp", "polynomial")
 DOMAIN_RTOL = 1e-12
 
 
-class NdBsplExplicit:
+class ExplicitSpline:
     """
     Explicit tensor-product B-spline function y = f(x1, ..., xN).
 
@@ -138,9 +138,9 @@ class NdBsplExplicit:
         return self.eval_points(points, extrapolate=extrapolate)
 
     def eval_points(self, points, extrapolate=None) -> np.ndarray:
-        """Pointwise evaluation, (n, ndim) -> (n,): the same as ``NdBsplExplicit.eval``, kept
+        """Pointwise evaluation, (n, ndim) -> (n,): the same as ``ExplicitSpline.eval``, kept
         under its own name for subclasses whose ``eval`` has legacy semantics
-        (ExplicitUnivariateSpline, ExplicitSplineSurface)."""
+        (ExplicitCurve, ExplicitSplineSurface)."""
         policy = self.extrapolation if extrapolate is None else extrapolate
         self._check_policy(policy)
 
@@ -187,15 +187,25 @@ class NdBsplExplicit:
         points = np.stack([m.ravel() for m in mesh], axis=-1)
         return self.eval_points(points, extrapolate=extrapolate).reshape(mesh[0].shape)
 
-    def grad(self, points) -> np.ndarray:
-        """Gradient dy/dx_i in physical units at points inside the domain; shape (n, ndim).
-        Points outside the domain give NaN."""
+    def grad(self, points, extrapolate="none") -> np.ndarray:
+        """
+        Gradient dy/dx_i in physical units; shape (n, ndim).
+
+        Outside the domain it follows the extrapolation policy (``None`` is the object's
+        policy): ``"none"`` gives NaN, ``"clamp"`` 0 along the axes beyond the domain (the
+        value doesn't change there), ``"linear"`` the gradient at the nearest domain point,
+        ``"polynomial"`` the gradient of the continued edge pieces.
+        """
+        policy = self.extrapolation if extrapolate is None else extrapolate
+        self._check_policy(policy)
         points = np.asarray(points, dtype=float)
         if self.ndim == 1 and points.ndim <= 1:
             points = points.reshape(-1, 1)
         points = np.atleast_2d(points)          ## one point given flat: (ndim,) -> (1, ndim)
-        xs = np.clip(self._to_scaled(points), self._domain[:, 0], self._domain[:, 1])
-        outside = self._outside(self._to_scaled(points))
+        scaled = self._to_scaled(points)
+        nearest = np.clip(scaled, self._domain[:, 0], self._domain[:, 1])
+        outside = self._outside(scaled)
+        xs = scaled if policy == "polynomial" else nearest
 
         g = np.column_stack([self._raw(xs, nu=tuple(int(i == d) for i in range(self.ndim)))
                              for d in range(self.ndim)])
@@ -205,12 +215,19 @@ class NdBsplExplicit:
         ## at x = 0 on a linear one)
         if self.log_x.any():
             g[:, self.log_x] = g[:, self.log_x] / (points[:, self.log_x] * math.log(10))
-        g[outside] = np.nan
+        if policy == "none":
+            g[outside] = np.nan
+        elif policy == "clamp":
+            lo, hi = self._domain[:, 0], self._domain[:, 1]
+            tol = DOMAIN_RTOL * (hi - lo)
+            with np.errstate(invalid="ignore"):
+                beyond = (scaled < lo - tol) | (scaled > hi + tol)
+            g[beyond] = 0.0
         return g
 
     ## ------------------------------------------------------- slices and embeddings
 
-    def slice(self, fixed) -> "NdBsplExplicit":
+    def slice(self, fixed) -> "ExplicitSpline":
         """
         Lower-dimensional spline with some inputs fixed, e.g. ``surface.slice({1: 0.3})``
         gives y(x1) at x2 = 0.3. Exact: the fixed axes are contracted with their B-spline
@@ -239,7 +256,7 @@ class NdBsplExplicit:
                                           self.k[axis]).toarray()[0]
             c = np.tensordot(basis, c, axes=(0, axis))
         free = [i for i in range(self.ndim) if i not in fixed]
-        cls = ExplicitUnivariateSpline if len(free) == 1 else NdBsplExplicit
+        cls = ExplicitCurve if len(free) == 1 else ExplicitSpline
         return cls([self.t[i] for i in free], [self.k[i] for i in free], c,
                    scales=[self.scales[i] for i in free] + [self.scales[-1]],
                    extrapolation=self.extrapolation)
@@ -255,30 +272,30 @@ class NdBsplExplicit:
 
         Returns
         -------
-        ParametricUnivariateSpline (one input) or ParametricBivariateSpline (two inputs,
+        ParametricCurve (one input) or ParametricSurface (two inputs,
         control points ``[x1, x2, y]`` as in lofted surfaces).
         """
         def normalised(t):
             return (t - t[0]) / (t[-1] - t[0])
 
         if self.ndim == 1:
-            return ParametricUnivariateSpline(
+            return ParametricCurve(
                 (normalised(self.t[0]), self._greville(0), self.c, self.k[0]),
                 log_x=bool(self.log_x[0]), log_y=self.log_y)
         if self.ndim == 2:
             g1, g2 = self._greville(0), self._greville(1)
             cp = np.stack(np.broadcast_arrays(g1[:, None], g2[None, :], self.c), axis=-1)
-            return ParametricBivariateSpline(
+            return ParametricSurface(
                 normalised(self.t[0]), normalised(self.t[1]), cp, self.k[0], self.k[1],
                 log_x1=bool(self.log_x[0]), log_x2=bool(self.log_x[1]), log_y=self.log_y)
         raise ValueError("A parametric embedding exists only for one or two inputs")
 
 
-class ExplicitUnivariateSpline(NdBsplExplicit):
+class ExplicitCurve(ExplicitSpline):
     """
     Explicit spline curve y = f(x) loaded from SplineCloud (``form == "explicit"``).
 
-    Drop-in replacement for ParametricUnivariateSpline when the curve is a function of x:
+    Drop-in replacement for ParametricCurve when the curve is a function of x:
     the same ``eval(x, extrapolate=False)`` and ``fit_accuracy`` API, evaluated directly
     instead of by inverting x(t).
     """
@@ -286,7 +303,7 @@ class ExplicitUnivariateSpline(NdBsplExplicit):
     def __init__(self, t, k, c, scales=None, extrapolation="none"):
         super().__init__(t, k, c, scales=scales, extrapolation=extrapolation)
         if self.ndim != 1:
-            raise ValueError("ExplicitUnivariateSpline needs exactly one input axis")
+            raise ValueError("ExplicitCurve needs exactly one input axis")
 
     @property
     def knots(self) -> np.ndarray:
@@ -305,7 +322,7 @@ class ExplicitUnivariateSpline(NdBsplExplicit):
         """
         Evaluate y(x) for a scalar or an iterable of x values.
 
-        ``extrapolate`` keeps ParametricUnivariateSpline's meaning: False gives NaN outside
+        ``extrapolate`` keeps ParametricCurve's meaning: False gives NaN outside
         the domain, True continues the edge polynomial pieces. A policy name
         (``"none"``, ``"linear"``, ``"clamp"``, ``"polynomial"``) can also be passed.
         """
@@ -317,7 +334,7 @@ class ExplicitUnivariateSpline(NdBsplExplicit):
 
     def fit_accuracy(self, points: Sequence[Sequence[float]], weights=None,
                      method="RMSE") -> float:
-        """Same as ParametricUnivariateSpline.fit_accuracy ('RMSE', 'MSE' or 'MAE')."""
+        """Same as ParametricCurve.fit_accuracy ('RMSE', 'MSE' or 'MAE')."""
         pnum = len(points)
         weights = np.ones(pnum) if weights is None else np.asarray(weights, dtype=float)
         x_vals, y_vals = np.array(points, dtype=float).T

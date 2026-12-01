@@ -3,8 +3,8 @@ import unittest
 import numpy as np
 from scipy.interpolate import UnivariateSpline, NdBSpline
 
-from splinecloud import (NdBsplExplicit, ExplicitUnivariateSpline, ParametricUnivariateSpline,
-                               ParametricBivariateSpline)
+from splinecloud.splines import (ExplicitSpline, ExplicitCurve, ParametricCurve,
+                                      ParametricSurface)
 
 
 def fitted_curve(log_x=False, log_y=False):
@@ -28,7 +28,7 @@ def fitted_curve(log_x=False, log_y=False):
     native = {"v": 1, "nx": 1, "ny": 1, "k": [k], "t": [tx.tolist()], "shape": [len(cy)],
               "c": cy.tolist(), "domain": [[tx[0], tx[-1]]], "scales": scales,
               "extrapolation": "none"}
-    parametric = ParametricUnivariateSpline((t_norm, cx, cy, k), log_x=log_x, log_y=log_y)
+    parametric = ParametricCurve((t_norm, cx, cy, k), log_x=log_x, log_y=log_y)
     return x, native, parametric
 
 
@@ -36,7 +36,7 @@ class TestExplicitUnivariateSpline(unittest.TestCase):
 
     def test_matches_parametric_inside_domain(self):
         x, native, parametric = fitted_curve()
-        spline = ExplicitUnivariateSpline.from_json(native)
+        spline = ExplicitCurve.from_json(native)
         xe = np.linspace(x.min(), x.max(), 500)
         np.testing.assert_allclose(spline.eval(xe), parametric.eval(xe), atol=1e-12)
         self.assertAlmostEqual(spline.eval(7.3), parametric.eval(7.3), places=12)
@@ -44,19 +44,19 @@ class TestExplicitUnivariateSpline(unittest.TestCase):
 
     def test_matches_parametric_extrapolation(self):
         x, native, parametric = fitted_curve()
-        spline = ExplicitUnivariateSpline.from_json(native)
+        spline = ExplicitCurve.from_json(native)
         xe = np.array([x.min() - 0.5, x.max() + 0.5])
         np.testing.assert_allclose(spline.eval(xe, extrapolate=True),
                                    parametric.eval(xe, extrapolate=True), atol=1e-9)
 
     def test_outside_domain_is_nan_without_extrapolation(self):
         x, native, _ = fitted_curve()
-        spline = ExplicitUnivariateSpline.from_json(native)
+        spline = ExplicitCurve.from_json(native)
         self.assertTrue(np.isnan(spline.eval(x.max() + 1.0)))
 
     def test_log_scales(self):
         x, native, parametric = fitted_curve(log_x=True, log_y=True)
-        spline = ExplicitUnivariateSpline.from_json(native)
+        spline = ExplicitCurve.from_json(native)
         xe = np.linspace(x.min(), x.max(), 200)
         np.testing.assert_allclose(spline.eval(xe), parametric.eval(xe), rtol=1e-12)
         np.testing.assert_allclose(spline.domain[0], [x.min(), x.max()], rtol=1e-6)
@@ -65,14 +65,14 @@ class TestExplicitUnivariateSpline(unittest.TestCase):
         ## the first/last data points must evaluate, even after a log10 / 10** round trip
         for log in (False, True):
             x, native, _ = fitted_curve(log_x=log, log_y=log)
-            spline = ExplicitUnivariateSpline.from_json(native)
+            spline = ExplicitCurve.from_json(native)
             ends = spline.domain[0]
             self.assertTrue(np.all(np.isfinite(spline.eval(ends))))
             self.assertTrue(np.all(np.isfinite(spline.eval([x.min(), x.max()]))))
 
     def test_fit_accuracy_matches_parametric(self):
         x, native, parametric = fitted_curve()
-        spline = ExplicitUnivariateSpline.from_json(native)
+        spline = ExplicitCurve.from_json(native)
         points = np.column_stack([x, np.sin(x / 3) + 2.5])
         for method in ("RMSE", "MSE", "MAE"):
             self.assertAlmostEqual(spline.fit_accuracy(points, method=method),
@@ -80,13 +80,13 @@ class TestExplicitUnivariateSpline(unittest.TestCase):
 
     def test_to_parametric_roundtrip(self):
         x, native, _ = fitted_curve()
-        spline = ExplicitUnivariateSpline.from_json(native)
+        spline = ExplicitCurve.from_json(native)
         xe = np.linspace(x.min(), x.max(), 300)
         np.testing.assert_allclose(spline.to_parametric().eval(xe), spline.eval(xe), atol=1e-12)
 
     def test_extrapolation_policies(self):
         ## y = 2x on [0, 1] (linear B-spline), so every policy is easy to check by hand
-        spline = ExplicitUnivariateSpline([[0, 0, 1, 1]], [1], [0, 2])
+        spline = ExplicitCurve([[0, 0, 1, 1]], [1], [0, 2])
         self.assertTrue(np.isnan(spline.eval(2.0, extrapolate="none")))
         self.assertAlmostEqual(spline.eval(2.0, extrapolate="clamp"), 2.0)
         self.assertAlmostEqual(spline.eval(2.0, extrapolate="linear"), 4.0)
@@ -97,7 +97,7 @@ class TestExplicitUnivariateSpline(unittest.TestCase):
     def test_rejects_unsupported_schema(self):
         _, native, _ = fitted_curve()
         with self.assertRaises(ValueError):
-            ExplicitUnivariateSpline.from_json({**native, "v": 2})
+            ExplicitCurve.from_json({**native, "v": 2})
 
 
 class TestNdBsplExplicit(unittest.TestCase):
@@ -108,7 +108,7 @@ class TestNdBsplExplicit(unittest.TestCase):
         rng = np.random.default_rng(1)
         self.c = rng.normal(size=(6, 5))
         self.reference = NdBSpline(tuple(self.t), self.c, (k, k))
-        self.spline = NdBsplExplicit(self.t, [k, k], self.c.ravel())
+        self.spline = ExplicitSpline(self.t, [k, k], self.c.ravel())
 
     def test_eval_matches_scipy(self):
         pts = np.random.default_rng(2).uniform([0, -1], [1, 2], (200, 2))
@@ -143,7 +143,7 @@ def explicit_surface(log_x1=False, log_x2=False, log_y=False):
     rng = np.random.default_rng(3)
     c = rng.uniform(0.5, 1.5, (len(t1) - k - 1, len(t2) - k - 1))
     scales = ["Logarithmic" if log else "Linear" for log in (log_x1, log_x2, log_y)]
-    return NdBsplExplicit([t1, t2], [k, k], c.ravel(), scales=scales)
+    return ExplicitSpline([t1, t2], [k, k], c.ravel(), scales=scales)
 
 
 class TestExplicitSurfaceEmbeddingAndSlices(unittest.TestCase):
@@ -157,7 +157,7 @@ class TestExplicitSurfaceEmbeddingAndSlices(unittest.TestCase):
         for logs in ((False, False, False), (True, False, True), (True, True, True)):
             spline = explicit_surface(*logs)
             parametric = spline.to_parametric()
-            self.assertIsInstance(parametric, ParametricBivariateSpline)
+            self.assertIsInstance(parametric, ParametricSurface)
             pts = self._inner_points(spline)
             expected = spline.eval(pts)
             got = np.array([parametric.eval_point(x1, x2) for x1, x2 in pts])
@@ -168,7 +168,7 @@ class TestExplicitSurfaceEmbeddingAndSlices(unittest.TestCase):
             spline = explicit_surface(*logs)
             x2 = 2.0
             curve = spline.slice({1: x2})
-            self.assertIsInstance(curve, ExplicitUnivariateSpline)
+            self.assertIsInstance(curve, ExplicitCurve)
             x1 = np.linspace(*spline.domain[0], 50)
             np.testing.assert_allclose(curve.eval(x1), spline(x1, np.full_like(x1, x2)),
                                        rtol=1e-12, err_msg=str(logs))

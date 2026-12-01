@@ -3,7 +3,7 @@ import unittest, time
 import numpy as np
 from scipy.interpolate import splev, bisplev
 
-from splinecloud import ParametricBivariateSpline
+from splinecloud.splines import ParametricSurface
 
 
 # =============================================================================
@@ -61,7 +61,7 @@ class TestConstruction(unittest.TestCase):
 
     def setUp(self):
         self.tu, self.tv, self.cp, self.ku, self.kv = get_simple_surface_data()
-        self.surf = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv)
+        self.surf = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv)
 
     def test_knot_vectors_stored_correctly(self):
         np.testing.assert_allclose(self.surf.tu, self.tu)
@@ -103,7 +103,7 @@ class TestConstruction(unittest.TestCase):
         np.testing.assert_allclose(tck[2], self.cp[:, :, 1].ravel())
 
     def test_log_flags_stored_correctly(self):
-        surf_log = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv, 
+        surf_log = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv, 
                                              log_x1=True, log_x2=False, log_y=True)
         self.assertTrue(surf_log.log_x1)
         self.assertFalse(surf_log.log_x2)
@@ -136,7 +136,7 @@ class TestConstruction(unittest.TestCase):
 
     def test_asymmetric_degrees_construction(self):
         tu, tv, cp, ku, kv = get_asymmetric_surface_data()
-        surf = ParametricBivariateSpline(tu, tv, cp, ku, kv)
+        surf = ParametricSurface(tu, tv, cp, ku, kv)
         self.assertEqual(surf.ku, ku)
         self.assertEqual(surf.kv, kv)
         self.assertEqual(surf._tck_x1[3], ku)
@@ -151,7 +151,7 @@ class TestCall(unittest.TestCase):
 
     def setUp(self):
         self.tu, self.tv, self.cp, self.ku, self.kv = get_simple_surface_data()
-        self.surf = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv)
+        self.surf = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv)
 
     def test_call_pointwise(self):
         # Forward evaluation: u, v -> x1, x2, y_val
@@ -263,7 +263,7 @@ class TestEvaluation(unittest.TestCase):
 
     def setUp(self):
         self.tu, self.tv, self.cp, self.ku, self.kv = get_simple_surface_data()
-        self.surf = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv)
+        self.surf = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv)
 
     def test_eval_point_interior(self):
         # Inverse evaluation: find z at (x, y)
@@ -333,7 +333,7 @@ class TestEvaluation(unittest.TestCase):
         # Using the asymmetric degree fixture, verify that eval_point
         # correctly inverts __call__ for a set of interior (x, y) points.
         tu, tv, cp, ku, kv = get_asymmetric_surface_data()
-        surf = ParametricBivariateSpline(tu, tv, cp, ku, kv)
+        surf = ParametricSurface(tu, tv, cp, ku, kv)
         
         # Sample an interior point
         u_ref, v_ref = 0.5, 0.5
@@ -350,7 +350,7 @@ class TestGridEvaluation(unittest.TestCase):
 
     def setUp(self):
         self.tu, self.tv, self.cp, self.ku, self.kv = get_simple_surface_data()
-        self.surf = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv)
+        self.surf = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv)
 
     def test_eval_grid_vs_pointwise(self):
         # Verify that eval_grid result matches pointwise eval_point results
@@ -407,7 +407,7 @@ class TestGradients(unittest.TestCase):
 
     def setUp(self):
         self.tu, self.tv, self.cp, self.ku, self.kv = get_simple_surface_data()
-        self.surf = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv)
+        self.surf = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv)
 
     def test_eval_point_gradient_shape(self):
         # Call eval_point with compute_gradients=True. Verify the return
@@ -493,7 +493,7 @@ class TestGradients(unittest.TestCase):
         # Using the asymmetric degree fixture, verify that gradients match
         # finite differences for ku != kv surfaces.
         tu, tv, cp, ku, kv = get_asymmetric_surface_data()
-        surf = ParametricBivariateSpline(tu, tv, cp, ku, kv)
+        surf = ParametricSurface(tu, tv, cp, ku, kv)
         
         x1, x2 = 0.5, 0.5
         y_val, (dydx1, dydx2) = surf.eval_point(x1, x2, compute_gradients=True)
@@ -552,7 +552,7 @@ class TestExtrapolation(unittest.TestCase):
 
     def setUp(self):
         self.tu, self.tv, self.cp, self.ku, self.kv = get_simple_surface_data()
-        self.surf = ParametricBivariateSpline(self.tu, self.tv, self.cp, self.ku, self.kv)
+        self.surf = ParametricSurface(self.tu, self.tv, self.cp, self.ku, self.kv)
 
     def test_extrapolation_y_value(self):
         # Point slightly outside: x=1.1, y=0.5
@@ -639,7 +639,7 @@ class TestExtrapolation(unittest.TestCase):
         tu, tv, cp, ku, kv = get_simple_surface_data()
         # Make y very large at u=1 edge
         cp[-1, :, 2] *= 1000.0  
-        surf_steep = ParametricBivariateSpline(tu, tv, cp, ku, kv)
+        surf_steep = ParametricSurface(tu, tv, cp, ku, kv)
         
         # Evaluate outside the steep edge
         x1_b, x2_b, _ = surf_steep(1.0, 0.5)
@@ -785,7 +785,7 @@ class TestLogYScale(unittest.TestCase):
 
     def setUp(self):
         tu, tv, cp, ku, kv = get_log_y_surface_data()
-        self.surf = ParametricBivariateSpline(tu, tv, cp, ku, kv, log_y=True)
+        self.surf = ParametricSurface(tu, tv, cp, ku, kv, log_y=True)
         # Reference surface without log for comparison of control points
         self.tu, self.tv, self.cp, self.ku, self.kv = tu, tv, cp, ku, kv
 
@@ -979,7 +979,7 @@ class TestLogX1X2YScale(unittest.TestCase):
 
     def setUp(self):
         tu, tv, cp, ku, kv = get_log_x1x2y_surface_data()
-        self.surf = ParametricBivariateSpline(
+        self.surf = ParametricSurface(
             tu, tv, cp, ku, kv, log_x1=True, log_x2=True, log_y=True)
 
     def test_direct_call_returns_physical_scale(self):
@@ -1168,7 +1168,7 @@ class TestDegreeOneAndShearedSurfaces(unittest.TestCase):
         U, V = np.meshgrid(np.linspace(0, 1, ku + 1), np.linspace(0, 1, kv + 1), indexing="ij")
         x1, x2 = scale_x1 * (U + 0.5 * V), 2.0 * V
         cp = np.stack([x1, x2, 1 + x1 + 3 * x2], axis=-1)
-        return ParametricBivariateSpline(knots(ku), knots(kv), cp, ku, kv)
+        return ParametricSurface(knots(ku), knots(kv), cp, ku, kv)
 
     def test_degree_one_values_and_gradients(self):
         for ku, kv in ((1, 1), (3, 1), (1, 2)):

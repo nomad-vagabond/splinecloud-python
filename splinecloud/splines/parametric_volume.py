@@ -13,13 +13,13 @@ volume is lofted through 2-D models (stations) so that x3 is exactly affine in w
     x3(u, v, w) = x3_range[0] + w * (x3_range[1] - x3_range[0])
 
 Evaluation therefore takes w straight from x3 and inverts only the slice at that w
-(an exact ParametricBivariateSpline) for (x1, x2) -> (u, v). Values in and out are
+(an exact ParametricSurface) for (x1, x2) -> (u, v). Values in and out are
 physical; log axes are handled.
 """
 import numpy as np
 from scipy.interpolate import BSpline
 
-from .parametric_spline_surface import ParametricBivariateSpline
+from .parametric_surface import ParametricSurface
 
 
 VOLUME_SCHEMA_VERSION = 1
@@ -28,26 +28,26 @@ LOG = "Logarithmic"
 SLICE_CACHE_SIZE = 64
 
 
-class ParametricSplineVolume:
+class ParametricVolume:
     """
     A parametric spline volume (C.7) evaluated at physical (x1, x2, x3).
 
     - ``eval(x1, x2, x3)``: a float for scalars; for array-likes the outer-product grid,
       shape ``(len(x1), len(x2), len(x3))``, NaN where evaluation is refused
     - ``eval_point(x1, x2, x3)``: one point (None when refused)
-    - ``slice_at(x3)``: the exact surface at x3, a ParametricBivariateSpline
+    - ``slice_at(x3)``: the exact surface at x3, a ParametricSurface
 
     Without ``extrapolate``, x3 is clamped to the stations' range, and (x1, x2) outside the
     slice give None (NaN in grids), as for lofted surfaces. With it, x3 may leave the range by up to ``w_distance_threshold``
     (a share of the range; farther is refused) and (x1, x2) are extrapolated by the
-    slice (ParametricBivariateSpline.eval_point, with its reliability options).
+    slice (ParametricSurface.eval_point, with its reliability options).
     """
 
     def __init__(self, payload):
         if payload.get("v") != VOLUME_SCHEMA_VERSION:
             raise ValueError(f"Unsupported volume schema version: {payload.get('v')}")
         if payload.get("form") != "parametric":
-            raise ValueError("ParametricSplineVolume needs a parametric volume payload")
+            raise ValueError("ParametricVolume needs a parametric volume payload")
         if payload.get("nx") != 3 or payload.get("ny", 1) != 1:
             raise ValueError("A parametric volume has 3 inputs and 1 output")
 
@@ -105,7 +105,7 @@ class ParametricSplineVolume:
         ## the w basis at w (extended beyond [0, 1] for extrapolation)
         basis = BSpline.design_matrix([w], self.tw, self.kw, extrapolate=True).toarray()[0]
         cp = np.tensordot(self.cp, basis, axes=(2, 0))               ## (nu, nv, 4)
-        surface = ParametricBivariateSpline(
+        surface = ParametricSurface(
             self.tu, self.tv, cp[:, :, [0, 1, 3]], self.ku, self.kv,  ## [x1, x2, y]
             log_x1=self.log_x1, log_x2=self.log_x2, log_y=self.log_y)
         if len(self._slices) >= SLICE_CACHE_SIZE:
@@ -116,7 +116,7 @@ class ParametricSplineVolume:
     def slice_at(self, x3, extrapolate=False):
         """
         The volume's surface at a physical x3: exact (x3 is affine in w), a
-        ParametricBivariateSpline over (x1, x2) with the volume's scales. At a station it
+        ParametricSurface over (x1, x2) with the volume's scales. At a station it
         is that station's surface. Outside the stations' range it raises ValueError unless
         ``extrapolate`` (the boundary w polynomials extended).
         """
@@ -163,7 +163,7 @@ class ParametricSplineVolume:
         """
         y at physical (x1, x2, x3): a float for three scalars, else the outer-product grid
         of the inputs (scalars count as length 1), shape ``(len(x1), len(x2), len(x3))``,
-        NaN where refused (as ParametricBivariateSpline.eval_grid). With
+        NaN where refused (as ParametricSurface.eval_grid). With
         ``return_diagnostics``, also a dict per point.
         """
         params = dict(tol=tol, max_iter=max_iter, extrapolate=extrapolate,

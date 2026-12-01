@@ -1,5 +1,5 @@
-"""Lofted spline volumes from SplineCloud (parametric volume schema v1, contract C.7):
-ParametricSplineVolume, SplineVolume / LoftedRelation3D and their loaders.
+"""Lofted spline volumes from SplineCloud (parametric volume schema v1, contract C.7): the
+ParametricVolume evaluator, and lofted volumes as SplineHyperSurface models.
 
 tests/data/lofted_volume_cla.json was produced by the server (compose.loft_volume) from four
 station surfaces, Cla*(eta, TR) at AR = 6, 8, 10, 12: the station payloads, the volume
@@ -12,17 +12,9 @@ import unittest
 import numpy as np
 import responses
 
-from splinecloud import (
-    SPLINECLOUD_API_URL,
-    ParametricBivariateSpline,
-    ParametricSplineVolume,
-    SplineVolume,
-    SplineHyperSurface,
-    LoftedRelation3D,
-    load_spline_hypersurface,
-    load_lofted_relation_3d,
-    load_model,
-)
+from splinecloud import load_model, SplineHyperSurface, SplineSurface
+from splinecloud._api import SPLINECLOUD_API_URL
+from splinecloud.splines import ParametricSurface, ParametricVolume
 
 FIXTURE = os.path.join(os.path.dirname(__file__), "data", "lofted_volume_cla.json")
 
@@ -35,7 +27,7 @@ def load_fixture():
 def station_surface(station):
     sp = station["spline"]
     logs = [scale == "Logarithmic" for scale in station["scales"]]   ## [x1, x2, y]
-    return ParametricBivariateSpline(sp["tu"], sp["tv"], sp["cp"], sp["ku"], sp["kv"],
+    return ParametricSurface(sp["tu"], sp["tv"], sp["cp"], sp["ku"], sp["kv"],
                                      w=sp["w"], log_x1=logs[0], log_x2=logs[1],
                                      log_y=logs[2])
 
@@ -64,11 +56,11 @@ class ServerVolumeTests(unittest.TestCase):
         cls.surfaces = [station_surface(st) for st in cls.stations]
 
     def volume(self, scale="Linear"):
-        return ParametricSplineVolume(self.fixture["volumes"][scale]["payload"])
+        return ParametricVolume(self.fixture["volumes"][scale]["payload"])
 
     def test_slices_equal_the_servers(self):
         for scale, entry in self.fixture["volumes"].items():
-            volume = ParametricSplineVolume(entry["payload"])
+            volume = ParametricVolume(entry["payload"])
             for x3, server_cp in entry["slices"].items():
                 surface = volume.slice_at(float(x3))
                 cp = np.stack([surface._tck_x1[2], surface._tck_x2[2], surface._tck_y[2]],
@@ -98,7 +90,7 @@ class ServerVolumeTests(unittest.TestCase):
         ## y between stations, against surfaces built from the server's own slices (not
         ## from the client's slicing)
         for scale, entry in self.fixture["volumes"].items():
-            volume = ParametricSplineVolume(entry["payload"])
+            volume = ParametricVolume(entry["payload"])
             scales = entry["payload"]["scales"]
             for x3, server_cp in entry["slices"].items():
                 x3 = float(x3)
@@ -106,7 +98,7 @@ class ServerVolumeTests(unittest.TestCase):
                     continue
                 ## the slice is on the volume's common (u, v) basis
                 payload = entry["payload"]
-                server = ParametricBivariateSpline(
+                server = ParametricSurface(
                     payload["tu"], payload["tv"], server_cp, payload["ku"], payload["kv"],
                     log_x1=scales[0] == "Logarithmic", log_x2=scales[1] == "Logarithmic",
                     log_y=scales[3] == "Logarithmic")
@@ -142,14 +134,14 @@ class ServerVolumeTests(unittest.TestCase):
     def test_payload_checks(self):
         payload = self.fixture["volumes"]["Linear"]["payload"]
         with self.assertRaises(ValueError):
-            ParametricSplineVolume({**payload, "v": 2})
+            ParametricVolume({**payload, "v": 2})
         with self.assertRaises(ValueError):
-            ParametricSplineVolume({**payload, "form": "explicit"})
+            ParametricVolume({**payload, "form": "explicit"})
         with self.assertRaises(ValueError):
-            ParametricSplineVolume({**payload, "cp": np.asarray(payload["cp"])[:, :, :2]
+            ParametricVolume({**payload, "cp": np.asarray(payload["cp"])[:, :, :2]
                                     .tolist()})
         with self.assertRaises(ValueError):
-            ParametricSplineVolume({**payload, "w": (np.asarray(payload["w"]) * 2).tolist()})
+            ParametricVolume({**payload, "w": (np.asarray(payload["w"]) * 2).tolist()})
 
 
 def volume_response(uid="hsf_volume000001"):
@@ -167,70 +159,121 @@ def volume_response(uid="hsf_volume000001"):
     }
 
 
-class VolumeAPITests(unittest.TestCase):
+class VolumeModelTests(unittest.TestCase):
     HSF_URL = SPLINECLOUD_API_URL + '/hypersurfaces/hsf_volume000001/'
     REL_URL = SPLINECLOUD_API_URL + '/relations/multivariate/lofted/lr3_relation0001/'
 
-    def relation_response(self):
-        volume = volume_response()
-        return {"uid": "lr3_relation0001", "name": "Cla* by AR", "describ": "",
-                "labels": volume["labels"], "scale_x3": "Linear", "w_degree": 3,
-                "stations": [{"x3_value": st["x3"], "surface_uid": st["surface_uid"],
-                              "surface_name": "Spline Surface 1", "surface_type": "lofted",
-                              "relation_uid": "lr2_relation0001"}
-                             for st in volume["stations"]],
-                "hypersurfaces": [volume]}
+    def _load(self, **kwargs):
+        responses.add(responses.GET, self.HSF_URL, json=volume_response(), status=200)
+        return load_model("hsf_volume000001", **kwargs)
+
+    def _add_stations(self, with_data=False):
+        fixture = load_fixture()
+        for k, st in enumerate(fixture["stations"]):
+            response = {"uid": st["uid"], "form": "parametric", "spline": st["spline"],
+                        "labels": {"x1": "eta", "x2": "TR", "y": "cla*"},
+                        "scale_x1": "Linear", "scale_x2": "Linear", "scale_y": "Linear"}
+            if with_data:
+                subset = f"sbt_station0000{k}"
+                response.update(subset_uids=[subset], x2_values=[0.6])
+                responses.add(responses.GET, SPLINECLOUD_API_URL + f"/subsets/{subset}/",
+                              status=200, json={"table": {"eta": {"0": 0.3, "1": 0.7},
+                                                          "cla": {"0": k, "1": k + 0.5}}})
+            responses.add(responses.GET, SPLINECLOUD_API_URL + f"/surfaces/{st['uid']}/",
+                          json=response, status=200)
 
     @responses.activate
-    def test_load_hypersurface_dispatches_on_form(self):
-        responses.add(responses.GET, self.HSF_URL, json=volume_response(), status=200)
-        volume = load_spline_hypersurface("hsf_volume000001")
-        self.assertIsInstance(volume, SplineVolume)
-        self.assertNotIsInstance(volume, SplineHyperSurface)
+    def test_load_volume(self):
+        volume = self._load()
+        self.assertIsInstance(volume, SplineHyperSurface)
+        self.assertEqual((volume.form, volume.ndim), ("parametric", 3))
         self.assertEqual(volume.labels, ["eta", "TR", "AR", "cla*"])
-        self.assertEqual((volume.nx, volume.relation_uid, volume.fit_status),
-                         (3, "lr3_relation0001", "ok"))
+        self.assertEqual((volume.relation_uid, volume.fit_status), ("lr3_relation0001", "ok"))
         self.assertEqual(volume.x3_stations, [6.0, 8.0, 10.0, 12.0])
-        self.assertTrue(np.isfinite(volume.eval_point(0.5, 0.6, 9.0)))
-        ## ?spline=native is sent, as for every 1.5 request
+        self.assertEqual(volume.extrapolate, "none")
+        self.assertTrue(np.isfinite(volume(0.5, 0.6, 9.0)))
+        np.testing.assert_allclose(volume.domain[2], [6.0, 12.0])
+        ## ?spline=native is sent, as for every request
         self.assertIn("spline=native", responses.calls[0].request.url)
 
     @responses.activate
-    def test_unknown_hypersurface_form_raises(self):
-        responses.add(responses.GET, self.HSF_URL,
-                      json={**volume_response(), "form": "implicit"}, status=200)
-        with self.assertRaises(ValueError):
-            load_spline_hypersurface("hsf_volume000001")
+    def test_evaluation_matches_the_evaluator(self):
+        volume = self._load()
+        points = [[0.2, 0.6, 7.0], [0.5, 0.4, 9.0], [0.8, 0.9, 12.0]]
+        np.testing.assert_allclose(volume.eval(points),
+                                   [volume.spline.eval_point(*p) for p in points], atol=1e-12)
+        grid = volume.eval_grid([0.2, 0.5, 0.8], [0.6], [7.0, 10.0])
+        self.assertEqual(grid.shape, (3, 1, 2))
+        self.assertAlmostEqual(grid[1, 0, 1], volume(0.5, 0.6, 10.0), delta=1e-12)
 
     @responses.activate
-    def test_load_lofted_relation_3d(self):
-        responses.add(responses.GET, self.REL_URL, json=self.relation_response(), status=200)
-        relation = load_lofted_relation_3d("lr3_relation0001")
-        self.assertIsInstance(relation, LoftedRelation3D)
-        self.assertEqual((relation.name, relation.scale_x3, relation.w_degree),
-                         ("Cla* by AR", "Linear", 3))
-        self.assertEqual([st["x3_value"] for st in relation.stations], [6.0, 8.0, 10.0, 12.0])
-        self.assertIsInstance(relation.volume, SplineVolume)
-        self.assertIsInstance(load_model("lr3_relation0001"), LoftedRelation3D)
+    def test_beyond_the_stations(self):
+        volume = self._load()
+        ## NaN by default, the last station's value clamped, the volume's extension within
+        ## max_x3_distance of the stations' range (a share of it, 0.5 by default)
+        self.assertTrue(np.isnan(volume(0.5, 0.6, 14.0)))
+        self.assertAlmostEqual(volume(0.5, 0.6, 14.0, extrapolate="clamp"),
+                               volume(0.5, 0.6, 12.0), delta=1e-12)
+        self.assertAlmostEqual(volume(0.5, 0.6, 13.0, extrapolate="polynomial"),
+                               volume.spline.eval_point(0.5, 0.6, 13.0, extrapolate=True),
+                               delta=1e-12)
+        self.assertTrue(np.isnan(volume(0.5, 0.6, 30.0, extrapolate="polynomial")))
+        self.assertTrue(np.isnan(volume(0.5, 0.6, 13.0, extrapolate="polynomial",
+                                        max_x3_distance=0.1)))
+        grid = volume.eval_grid([0.5], [0.6], [9.0, 14.0])
+        self.assertTrue(np.isfinite(grid[0, 0, 0]) and np.isnan(grid[0, 0, 1]))
         with self.assertRaises(ValueError):
-            load_lofted_relation_3d("drn_relation0001")
+            volume(0.5, 0.6, 9.0, extrapolate="linear")
+        with self.assertRaises(ValueError):
+            load_model("hsf_volume000001", extrapolate="linear")
 
     @responses.activate
-    def test_station_surfaces_from_a_volume(self):
-        responses.add(responses.GET, self.HSF_URL, json=volume_response(), status=200)
-        fixture = load_fixture()
-        for st in fixture["stations"]:
-            responses.add(responses.GET, SPLINECLOUD_API_URL + f"/surfaces/{st['uid']}/",
-                          json={"uid": st["uid"], "form": "parametric", "spline": st["spline"],
-                                "scale_x1": "Linear", "scale_x2": "Linear",
-                                "scale_y": "Linear"}, status=200)
-        volume = load_spline_hypersurface("hsf_volume000001")
+    def test_slices(self):
+        volume = self._load()
+        section = volume.slice_at(9.0)
+        self.assertIsInstance(section, SplineSurface)
+        self.assertEqual((section.form, section.labels), ("parametric", ["eta", "TR", "cla*"]))
+        self.assertAlmostEqual(section(0.5, 0.6), volume(0.5, 0.6, 9.0), delta=1e-12)
+        self.assertAlmostEqual(volume.slice({"AR": 9.0})(0.5, 0.6), section(0.5, 0.6))
+        with self.assertRaises(ValueError):
+            volume.slice_at(14.0)
+        self.assertAlmostEqual(volume.slice_at(14.0, extrapolate="clamp")(0.5, 0.6),
+                               volume(0.5, 0.6, 12.0), delta=1e-12)
+        with self.assertRaises(NotImplementedError):
+            volume.slice({0: 0.5})
+        with self.assertRaises(NotImplementedError):
+            volume.grad([[0.5, 0.6, 9.0]])
+
+    @responses.activate
+    def test_station_surfaces(self):
+        volume = self._load()
+        self._add_stations()
         surfaces = volume.load_station_surfaces()
         self.assertEqual(len(surfaces), 4)
+        self.assertIsInstance(surfaces[1], SplineSurface)
         ## each station surface is the volume's slice at its x3
-        x1, x2 = interior_points(surfaces[1], n=1)[0]
-        self.assertAlmostEqual(volume.eval_point(x1, x2, 8.0), surfaces[1].eval_point(x1, x2),
-                               delta=1e-9)
+        x1, x2 = interior_points(surfaces[1].spline, n=1)[0]
+        self.assertAlmostEqual(volume(x1, x2, 8.0), surfaces[1](x1, x2), delta=1e-9)
+
+    @responses.activate
+    def test_load_data(self):
+        volume = self._load()
+        self._add_stations(with_data=True)
+        labels, data = volume.load_data()
+        self.assertEqual(labels, ["eta", "TR", "AR", "cla*"])
+        ## each station's points, its x3 inserted as the third input
+        self.assertEqual(data.shape, (8, 4))
+        np.testing.assert_allclose(data[:2], [[0.3, 0.6, 6.0, 0.0], [0.7, 0.6, 6.0, 0.5]])
+        np.testing.assert_allclose(data[-1], [0.7, 0.6, 12.0, 3.5])
+
+    @responses.activate
+    def test_relation_uid_lists_the_volume(self):
+        responses.add(responses.GET, self.REL_URL, status=200, json={
+            "uid": "lr3_relation0001", "hypersurfaces": [
+                {"uid": "hsf_volume000001", "name": "Spline Volume 1"}]})
+        with self.assertRaises(ValueError) as error:
+            load_model("lr3_relation0001")
+        self.assertIn("hsf_volume000001", str(error.exception))
 
 
 if __name__ == "__main__":

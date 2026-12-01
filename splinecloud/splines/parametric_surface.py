@@ -1,9 +1,8 @@
-import requests, json
 import numpy as np
 from scipy.interpolate import bisplev, NdBSpline
 
 
-class ParametricBivariateSpline:
+class ParametricSurface:
     """
     Bivariate B-spline surface using explicit knot vectors and control points.
 
@@ -108,6 +107,18 @@ class ParametricBivariateSpline:
         self._search_x1 = np.atleast_2d(bisplev(self._search_u, self._search_v, self._tck_x1)).reshape(len(self._search_u), len(self._search_v))
         self._search_x2 = np.atleast_2d(bisplev(self._search_u, self._search_v, self._tck_x2)).reshape(len(self._search_u), len(self._search_v))
         self._search_y  = np.atleast_2d(bisplev(self._search_u, self._search_v, self._tck_y)).reshape(len(self._search_u), len(self._search_v))
+
+        ## the surface's extent in x1, x2 and y (scaled space), for the extrapolation limits.
+        ## x1, x2: sampled at the span edges as well as their centres, so a single-span
+        ## surface doesn't collapse to a point. y: the span centres, as the steepness check's
+        ## characteristic gradient (an edge rising steeply stays anomalous), unless they are
+        ## a single point
+        u = np.union1d(tu_unique, self._search_u)
+        v = np.union1d(tv_unique, self._search_v)
+        x1_extent, x2_extent, y_full = (float(np.ptp(bisplev(u, v, tck)))
+                                        for tck in (self._tck_x1, self._tck_x2, self._tck_y))
+        y_centres = float(np.ptp(self._search_y))
+        self._extent = (x1_extent, x2_extent, y_centres if self._search_y.size > 1 else y_full)
 
     def _derivative(self, tck, u, v, du=0, dv=0):
         """
@@ -330,7 +341,8 @@ class ParametricBivariateSpline:
 
     def _extrapolate_point(self, x1, x2, compute_gradients=False,
             limit_distance=False, limit_consistency=False, limit_steepness=False,
-            consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10):
+            consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10,
+            order=2):
         """
         Extrapolate y at (x1, x2) outside the surface domain using a
         second-order Taylor expansion from the nearest boundary point,
@@ -352,6 +364,13 @@ class ParametricBivariateSpline:
             Maximum allowed extrapolation distance as a fraction of the
             surface's physical diagonal extent. Default 0.5 means the
             query point must be within half the surface's own size.
+        steepness_threshold : float
+            Maximum allowed boundary gradient, relative to the surface's
+            characteristic gradient (its y range over its x1, x2 ranges).
+        order : int
+            0: the value at the nearest boundary point (clamp); 1: the
+            first-order Taylor expansion from it (linear); 2: the
+            second-order one (default).
 
         Returns
         -------
@@ -372,8 +391,7 @@ class ParametricBivariateSpline:
         y1 = y_b + first_order
         y2 = y_b + first_order + second_order
 
-        x1_extent = self._search_x1.max() - self._search_x1.min()
-        x2_extent = self._search_x2.max() - self._search_x2.min()
+        x1_extent, x2_extent, y_extent = self._extent
 
         if limit_distance:
             # ----------------------------------------------------------------
@@ -411,7 +429,6 @@ class ParametricBivariateSpline:
             # Computed after the distance check to avoid unnecessary work.
             # ----------------------------------------------------------------
         
-            y_extent = self._search_y.max() - self._search_y.min()
             g_char_x1 = y_extent / (x1_extent + 1e-14)
             g_char_x2 = y_extent / (x2_extent + 1e-14)
             g_char    = np.sqrt(g_char_x1**2 + g_char_x2**2)
@@ -430,23 +447,26 @@ class ParametricBivariateSpline:
             # Steepness threshold: boundary gradient must not exceed 10x the
             # surface's characteristic gradient. Self-calibrating — surfaces
             # with globally steep gradients get a proportionally larger budget.
-            if steepness > 10.0:
+            if steepness > steepness_threshold:
                 return _failed
 
         # ----------------------------------------------------------------
         # All checks passed — compute and return extrapolated value
         # ----------------------------------------------------------------
-        y = float(y2)
+        y = float((y_b, y1, y2)[order])
 
         if self.log_y:
             y = np.pow(10, y)
 
         if not compute_gradients:
             return y
+        if order == 0:
+            return y, (0.0, 0.0)
 
-        # Gradient: use second-order corrected derivatives at (u_b+du, v_b+dv)
-        dydu_ext = dSdu[2] + d2Sdu2[2]  * du + d2Sdudv[2] * dv
-        dydv_ext = dSdv[2] + d2Sdudv[2] * du + d2Sdv2[2]  * dv
+        # Gradient: the boundary derivatives (order 1), or the second-order corrected ones
+        # at (u_b+du, v_b+dv)
+        dydu_ext = dSdu[2] + (d2Sdu2[2] * du + d2Sdudv[2] * dv if order == 2 else 0.0)
+        dydv_ext = dSdv[2] + (d2Sdudv[2] * du + d2Sdv2[2] * dv if order == 2 else 0.0)
         grad_uv_ext = np.array([dydu_ext, dydv_ext])
 
         try:
@@ -468,7 +488,8 @@ class ParametricBivariateSpline:
     def eval(self, x1, x2, tol=1e-10, max_iter=50, threshold=100,
              compute_gradients=False, extrapolate=False,
              limit_distance=False, limit_consistency=False, limit_steepness=False,
-             consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10):
+             consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10,
+             extrapolation_order=2):
         """
         Unified evaluation interface that handles both scalar and vector inputs.
 
@@ -493,6 +514,8 @@ class ParametricBivariateSpline:
             Reliability checks for extrapolation.
         consistency_threshold, distance_threshold, steepness_threshold : float
             Thresholds for reliability checks.
+        extrapolation_order : int
+            0 (the nearest boundary value), 1 (linear) or 2 (quadratic, default).
 
         Returns
         -------
@@ -504,7 +527,8 @@ class ParametricBivariateSpline:
             compute_gradients=compute_gradients, extrapolate=extrapolate,
             limit_distance=limit_distance, limit_consistency=limit_consistency,
             limit_steepness=limit_steepness, consistency_threshold=consistency_threshold,
-            distance_threshold=distance_threshold, steepness_threshold=steepness_threshold
+            distance_threshold=distance_threshold, steepness_threshold=steepness_threshold,
+            extrapolation_order=extrapolation_order
         )
 
         scalar_x1 = not hasattr(x1, '__iter__')
@@ -533,9 +557,11 @@ class ParametricBivariateSpline:
                 Y[i, j] = self.eval_point(X1[i, j], X2[i, j], **eval_params)
             return X1, X2, Y
 
-    def eval_point(self, x1, x2, tol=1e-10, max_iter=50, compute_gradients=False, extrapolate=False,
+    def eval_point(self, x1, x2, tol=1e-10, max_iter=50, compute_gradients=False,
+                   extrapolate=False,
                    limit_distance=False, limit_consistency=False, limit_steepness=False,
-                   consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10):
+                   consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10,
+                   extrapolation_order=2):
         """
         Find y = S_y(u*, v*) where S_x1(u*, v*) = x1 and S_x2(u*, v*) = x2.
 
@@ -567,7 +593,8 @@ class ParametricBivariateSpline:
                     x1, x2, compute_gradients=compute_gradients,
                     limit_distance=limit_distance, limit_consistency=limit_consistency,
                     limit_steepness=limit_steepness, consistency_threshold=consistency_threshold,
-                    distance_threshold=distance_threshold, steepness_threshold=steepness_threshold)
+                    distance_threshold=distance_threshold, steepness_threshold=steepness_threshold,
+                    order=extrapolation_order)
             if compute_gradients:
                 return None, (None, None)
             return None
@@ -601,10 +628,11 @@ class ParametricBivariateSpline:
 
         return y, (float(grad_x1x2[0]), float(grad_x1x2[1]))
 
-    def eval_grid(self, x1_vals, x2_vals, tol=1e-10, max_iter=50, 
+    def eval_grid(self, x1_vals, x2_vals, tol=1e-10, max_iter=50,
                   compute_gradients=False, extrapolate=False,
                   limit_distance=False, limit_consistency=False, limit_steepness=False,
-                  consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10):
+                  consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10,
+                  extrapolation_order=2):
         """
         Evaluate y over a regular (x1, x2) grid using vectorized Newton.
 
@@ -741,8 +769,9 @@ class ParametricBivariateSpline:
                         limit_consistency=limit_consistency,
                         limit_steepness=limit_steepness, 
                         consistency_threshold=consistency_threshold,
-                        distance_threshold=distance_threshold, 
-                        steepness_threshold=steepness_threshold)
+                        distance_threshold=distance_threshold,
+                        steepness_threshold=steepness_threshold,
+                        order=extrapolation_order)
                     if compute_gradients:
                         y_ext, (dydx1_ext, dydx2_ext) = result
                         if y_ext is not None:

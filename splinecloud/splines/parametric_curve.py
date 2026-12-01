@@ -3,14 +3,14 @@ from typing import Union, Sequence
 import numpy as np
 import scipy.interpolate as si
 
-from .piecewise_polynomial import PPolyInvertible
+from ._ppoly import PPolyInvertible
 
 
 Vector1D = Union[list[float], np.ndarray]
 Vector2D = Sequence[Sequence[float]]
 
 
-class ParametricUnivariateSpline:
+class ParametricCurve:
 
     def __init__(self, tcck: Union[tuple, list], log_x=False, log_y=False):
         """
@@ -24,7 +24,7 @@ class ParametricUnivariateSpline:
 
         Returns:
         --------
-        ParametricUnivariateSpline
+        ParametricCurve
         """
         t, cx, cy, k = tcck
         self.k = k

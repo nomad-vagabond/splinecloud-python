@@ -4,7 +4,7 @@ import numpy as np
 from scipy.interpolate import splev
 import responses
 
-from splinecloud import ParametricUnivariateSpline
+from splinecloud.splines import ParametricCurve
 
 
 class TestParametricUnivariateSplineDegree1(unittest.TestCase):
@@ -16,9 +16,9 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
-        self.assertIsInstance(spline, ParametricUnivariateSpline)
+        self.assertIsInstance(spline, ParametricCurve)
         self.assertEqual(spline.k, k)
         self.assertEqual(spline.knots.tolist(), t)
         self.assertEqual(spline.coeffs_x.tolist(), cx)
@@ -31,7 +31,7 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -48,7 +48,7 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -68,7 +68,7 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -83,7 +83,7 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -100,7 +100,7 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -133,7 +133,7 @@ class TestParametricUnivariateSplineDegree1(unittest.TestCase):
         k = 1
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -151,9 +151,9 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
-        self.assertIsInstance(spline, ParametricUnivariateSpline)
+        self.assertIsInstance(spline, ParametricCurve)
         self.assertEqual(spline.k, k)
         self.assertEqual(spline.knots.tolist(), t)
         self.assertEqual(spline.coeffs_x.tolist(), cx)
@@ -166,7 +166,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -183,7 +183,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 19, 100)
         y = spline.eval(x)
@@ -203,7 +203,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -218,7 +218,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -235,7 +235,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -255,7 +255,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -270,7 +270,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -287,7 +287,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -320,7 +320,7 @@ class TestParametricUnivariateSplineDegree2(unittest.TestCase):
         k = 2
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -338,9 +338,9 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
-        self.assertIsInstance(spline, ParametricUnivariateSpline)
+        self.assertIsInstance(spline, ParametricCurve)
         self.assertEqual(spline.k, k)
         self.assertEqual(spline.knots.tolist(), t)
         self.assertEqual(spline.coeffs_x.tolist(), cx)
@@ -353,7 +353,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -370,7 +370,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 21, 100)
         y = spline.eval(x)
@@ -390,7 +390,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -405,7 +405,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -422,7 +422,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -442,7 +442,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -457,7 +457,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -474,7 +474,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -494,7 +494,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -509,7 +509,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 141)
 
@@ -526,7 +526,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -559,7 +559,7 @@ class TestParametricUnivariateSplineDegree3(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -577,9 +577,9 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
-        self.assertIsInstance(spline, ParametricUnivariateSpline)
+        self.assertIsInstance(spline, ParametricCurve)
         self.assertEqual(spline.k, k)
         self.assertEqual(spline.knots.tolist(), t)
         self.assertEqual(spline.coeffs_x.tolist(), cx)
@@ -592,7 +592,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 11)
 
@@ -609,7 +609,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 21, 100)
         y = spline.eval(x)
@@ -629,7 +629,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -644,7 +644,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 141)
 
@@ -661,7 +661,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 6, 30)
         y = spline.eval(x)
@@ -681,7 +681,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -696,7 +696,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 141)
 
@@ -713,7 +713,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -733,7 +733,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -748,7 +748,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 141)
 
@@ -765,7 +765,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -785,7 +785,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -800,7 +800,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         knots = np.linspace(0.0, 1.0, 141)
 
@@ -817,7 +817,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         
         x = np.linspace(-1, 7, 100)
         y = spline.eval(x)
@@ -850,7 +850,7 @@ class TestParametricUnivariateSplineDegree4(unittest.TestCase):
         k = 4
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck)
+        spline = ParametricCurve(tcck)
         knots = t[k:-k]
         x, y = splev(knots, (np.array(t), np.array([cx, cy]), k))
         y_ = spline.eval(x)
@@ -868,7 +868,7 @@ class TestParametricUnivariateSplineEvalLogScale(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck, log_x=False, log_y=True)
+        spline = ParametricCurve(tcck, log_x=False, log_y=True)
 
         x = np.linspace(1900, 2020, 20)
         y = spline.eval(x, extrapolate=True)
@@ -885,7 +885,7 @@ class TestParametricUnivariateSplineEvalLogScale(unittest.TestCase):
         k = 3
 
         tcck = t, cx, cy, k
-        spline = ParametricUnivariateSpline(tcck, log_x=True, log_y=False)
+        spline = ParametricCurve(tcck, log_x=True, log_y=False)
 
         x = np.power(10, np.linspace(1, 5, 20))
         y = spline.eval(x, extrapolate=True)
