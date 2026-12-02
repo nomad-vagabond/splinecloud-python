@@ -89,10 +89,27 @@ Ensure working directory is clean before building:
 rm -rf build dist *.egg-info
 ```
 
+The README uses relative paths to its images and links, which GitHub renders but PyPI can't
+resolve (the README is the PyPI project page). Point them to the release tag for the build:
+
+```bash
+TAG=v2.x.y
+REPO=nomad-vagabond/splinecloud-python
+sed -i -E "s#src=\"docs/#src=\"https://raw.githubusercontent.com/$REPO/$TAG/docs/#g; \
+           s#\]\((docs/|examples|LICENSE)#](https://github.com/$REPO/blob/$TAG/\1#g" README.md
+grep -c 'src="docs\|](docs\|](examples\|](LICENSE' README.md    # 0: nothing relative left
+```
+
 Build package from the work environment:
 
 ```bash
 python -m build
+```
+
+Then restore the README with relative paths (don't commit the absolute version):
+
+```bash
+git checkout README.md
 ```
 
 Expected output:

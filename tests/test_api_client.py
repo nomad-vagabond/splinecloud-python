@@ -68,7 +68,7 @@ class SubsetTests(unittest.TestCase):
 def parametric_curve_response():
     """A parametric (freely drawn) curve, as /api/curves/<uid>/ returns it."""
     return {
-        "uid": "spl_K5t56P5bormJ", "name": "Spline Curve 1", "curve_type": "smooth-bspl",
+        "uid": "spl_t948CUlEQBqy", "name": "Spline Curve 1", "curve_type": "smooth-bspl",
         "form": "parametric", "degree": 2, "order": 2,
         "spline": {"c": [[0.12, 0.13], [2.67, 0.44], [7.91, 0.98], [12.55, 1.41],
                          [15.96, 1.42], [17.48, 1.28]],
@@ -82,7 +82,7 @@ def parametric_curve_response():
 def explicit_curve_response():
     """y = 2 x on [0, 1] (degree 1), explicit schema v1."""
     return {
-        "uid": "spl_K5t56P5bormJ", "name": "Spline Curve 1", "curve_type": "smooth-bspl",
+        "uid": "spl_t948CUlEQBqy", "name": "Spline Curve 1", "curve_type": "smooth-bspl",
         "form": "explicit", "degree": 1, "order": 1,
         "spline": {"v": 1, "nx": 1, "ny": 1, "k": [1], "t": [[0.0, 0.0, 1.0, 1.0]],
                    "shape": [2], "c": [0.0, 2.0], "domain": [[0.0, 1.0]],
@@ -95,7 +95,7 @@ def explicit_curve_response():
 
 class CurveTests(unittest.TestCase):
 
-    URL = SPLINECLOUD_API_URL + '/curves/spl_K5t56P5bormJ/'
+    URL = SPLINECLOUD_API_URL + '/curves/spl_t948CUlEQBqy/'
 
     def _add(self, response):
         responses.add(responses.GET, self.URL, json=response, status=200, match=NATIVE)
@@ -103,7 +103,7 @@ class CurveTests(unittest.TestCase):
     @responses.activate
     def test_parametric_curve(self):
         self._add(parametric_curve_response())
-        curve = load_model("spl_K5t56P5bormJ")
+        curve = load_model("spl_t948CUlEQBqy")
         self.assertIsInstance(curve, SplineCurve)
         self.assertIsInstance(curve.spline, ParametricCurve)
         self.assertEqual((curve.form, curve.ndim, curve.method, curve.degree),
@@ -145,7 +145,7 @@ class CurveTests(unittest.TestCase):
         ## the client asks for the native representation, and identifies itself
         responses.add(responses.GET, self.URL, json=explicit_curve_response(), status=200,
                       match=NATIVE + [matchers.header_matcher({"User-Agent": USER_AGENT})])
-        curve = load_model("spl_K5t56P5bormJ")
+        curve = load_model("spl_t948CUlEQBqy")
         self.assertIsInstance(curve.spline, ExplicitSpline)
         self.assertEqual(curve.form, "explicit")
         self.assertAlmostEqual(curve(0.25), 0.5)
@@ -166,7 +166,7 @@ class CurveTests(unittest.TestCase):
                           "y": {"0": 0.0, "1": 1.1, "2": None, "3": 2.0},
                           "note": {"0": "a", "1": "b", "2": "c", "3": "d"},
                           "x": {"0": 0.0, "1": 0.5, "2": 0.7, "3": 1.0}}})
-        curve = load_model("spl_K5t56P5bormJ")
+        curve = load_model("spl_t948CUlEQBqy")
         labels, data = curve.load_data()
         ## only the relation's x and y columns; the row with a gap is skipped
         self.assertEqual(labels, ["x", "y"])
@@ -184,7 +184,7 @@ class CurveTests(unittest.TestCase):
                       status=200, json={"table": {
                           "y": {"0": 0.0, "1": 1.1, "2": None, "3": 2.0},
                           "note": {"0": "a", "1": "b", "2": "c", "3": "d"}}})
-        curve = load_model("spl_K5t56P5bormJ")
+        curve = load_model("spl_t948CUlEQBqy")
         labels, data = curve.load_data()
         np.testing.assert_allclose(data, [[0.0, 0.0], [1.0, 1.1], [3.0, 2.0]])
         np.testing.assert_array_equal(curve.excluded_points, [False, True, False])
@@ -200,11 +200,11 @@ class CurveTests(unittest.TestCase):
         self._add({**explicit_curve_response(),
                    "spline": {"t": [0, 0, 1, 1], "c": [[0.0, 0.0], [1.0, 2.0]], "k": 1}})
         with self.assertRaises(ValueError):
-            load_model("spl_K5t56P5bormJ")
+            load_model("spl_t948CUlEQBqy")
         responses.reset()
         self._add({**explicit_curve_response(), "form": "fancy"})
         with self.assertRaises(ValueError):
-            load_model("spl_K5t56P5bormJ")
+            load_model("spl_t948CUlEQBqy")
 
 
 def lofted_surface_response():

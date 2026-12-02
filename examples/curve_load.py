@@ -2,7 +2,7 @@ from splinecloud import load_model
 import numpy as np
 import matplotlib.pyplot as plt
 
-curve_id = 'spl_K5t56P5bormJ'
+curve_id = 'spl_t948CUlEQBqy'
 spline = load_model(curve_id)
 labels, data = spline.load_data()
 

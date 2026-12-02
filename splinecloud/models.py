@@ -440,8 +440,8 @@ class SplineCurve(_Model):
 
 class SplineSurface(_Model):
     """
-    A spline surface y = f(x1, x2) (``srf_`` uids): fitted (explicit) to a table of points,
-    or lofted (parametric) through curves.
+    A spline surface y = f(x1, x2) (``srf_`` uids): explicit (fitted to a table of points on
+    SplineCloud), or parametric (lofted through curves).
 
     Surface metadata: ``surface_type``, ``response_axis`` and ``variables`` (which variable
     of a lofted or stacked relation the surface models), ``subset_uids``, and after
@@ -463,12 +463,12 @@ class SplineSurface(_Model):
                                                     data.get("scale_y") or "Linear"])
         if self.form == EXPLICIT:
             if params.get("v") != 1 or params.get("nx") != 2 or params.get("ny", 1) != 1:
-                raise ValueError("A fitted surface needs the explicit schema v1 with nx = 2")
+                raise ValueError("An explicit surface needs the explicit schema v1 with nx = 2")
             self.spline = ExplicitSpline.from_json(params)
         elif self.form == PARAMETRIC:
             if params.get("v") != PARAMETRIC_SURFACE_VERSION or \
                     params.get("form", PARAMETRIC) != PARAMETRIC:
-                raise ValueError("Unsupported lofted surface payload (schema version {}): "
+                raise ValueError("Unsupported parametric surface payload (schema version {}): "
                                  "this client reads the parametric surface schema v1"
                                  .format(params.get("v")))
             log_x1, log_x2, log_y = (scale == LOG for scale in self.scales)
@@ -526,12 +526,12 @@ class SplineSurface(_Model):
     def _slice(self, fixed):
         if self.form == EXPLICIT:
             return self._explicit_slice(fixed)
-        raise NotImplementedError("Slicing a lofted (parametric) surface isn't supported")
+        raise NotImplementedError("Slicing a parametric surface isn't supported yet")
 
     @property
     def domain(self):
-        """``[[x1_min, x1_max], [x2_min, x2_max]]``, physical; the bounding box of a lofted
-        surface."""
+        """``[[x1_min, x1_max], [x2_min, x2_max]]``, physical; the bounding box of a
+        parametric surface."""
         if self.form == EXPLICIT:
             return self.spline.domain
         return _parametric_box(self.spline, self.scales[0] == LOG, self.scales[1] == LOG)
@@ -543,12 +543,12 @@ class SplineSurface(_Model):
         """
         The ``[x1, x2, y]`` points the surface was built from.
 
-        Fitted surfaces: long-form relations read their mapped columns (rows with a gap
+        Explicit surfaces: long-form relations read their mapped columns (rows with a gap
         skipped); grid (matrix) relations are melted into one point per filled cell, row
         by row; stacked relations read every subset, the z role from each subset's z, in
         the relation's ``sources`` order. The points line up with the relation's exclusion
-        mask (``excluded_points``). Lofted surfaces: the points of their curves' subsets,
-        each at its curve's level, in the surface's roles.
+        mask (``excluded_points``). Parametric (lofted) surfaces: the points of their curves'
+        subsets, each at its curve's level, in the surface's roles.
         """
         if self.form == PARAMETRIC:
             roles = role_variables(self.response_axis or "y")
@@ -585,9 +585,9 @@ class SplineSurface(_Model):
 
 class SplineHyperSurface(_Model):
     """
-    A spline hypersurface y = f(x1, ..., xn), n = 3 or 4 (``hsf_`` uids): fitted (explicit)
-    to a table of points, or a lofted volume (parametric) through 2-D models - the
-    stations - at values of x3.
+    A spline hypersurface y = f(x1, ..., xn), n = 3 or 4 (``hsf_`` uids): explicit (fitted
+    to a table of points on SplineCloud), or parametric - a lofted volume through 2-D models,
+    the stations, at values of x3.
 
     Lofted volumes also have ``stations`` (``[{"x3", "surface_uid"}]`` in x3 order),
     ``x3_stations``, ``slice_at(x3)`` and ``load_station_surfaces()``. Between the stations
@@ -602,7 +602,7 @@ class SplineHyperSurface(_Model):
         labels = data.get("labels") or {}
         if self.form == EXPLICIT:
             if params.get("v") != 1 or (params.get("nx") or 0) < 3 or params.get("ny", 1) != 1:
-                raise ValueError("A fitted hypersurface needs the explicit schema v1 with "
+                raise ValueError("An explicit hypersurface needs the explicit schema v1 with "
                                  "nx >= 3")
             self.spline = ExplicitSpline.from_json(params)
         elif self.form == PARAMETRIC:
@@ -737,7 +737,7 @@ class SplineHyperSurface(_Model):
 
     def load_data(self):
         """
-        The ``[x1, ..., xn, y]`` points the hypersurface was built from: a fitted one's
+        The ``[x1, ..., xn, y]`` points the hypersurface was built from: an explicit one's
         relation columns (rows with a gap skipped; ``excluded_points`` lines up with them),
         a lofted volume's station points, each with its station's x3.
         """
