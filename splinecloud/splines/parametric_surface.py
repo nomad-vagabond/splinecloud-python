@@ -2,6 +2,11 @@ import numpy as np
 from scipy.interpolate import bisplev, NdBSpline
 
 
+## the step of an extrapolated point's gradient (central differences), a share of the
+## surface's extent along each input
+EXTRAPOLATION_GRADIENT_STEP = 1e-5
+
+
 class ParametricSurface:
     """
     Bivariate B-spline surface using explicit knot vectors and control points.
@@ -460,30 +465,45 @@ class ParametricSurface:
 
         if not compute_gradients:
             return y
-        if order == 0:
-            return y, (0.0, 0.0)
 
-        # Gradient: the boundary derivatives (order 1), or the second-order corrected ones
-        # at (u_b+du, v_b+dv)
-        dydu_ext = dSdu[2] + (d2Sdu2[2] * du + d2Sdudv[2] * dv if order == 2 else 0.0)
-        dydv_ext = dSdv[2] + (d2Sdudv[2] * du + d2Sdv2[2] * dv if order == 2 else 0.0)
-        grad_uv_ext = np.array([dydu_ext, dydv_ext])
-
-        try:
-            grad_x1x2_ext = np.linalg.solve(J.T, grad_uv_ext)
-        except np.linalg.LinAlgError:
-            return _failed
+        # Gradient: the extrapolated value's own (central differences in scaled space). The
+        # nearest boundary point and its Taylor terms move with (x1, x2), so the boundary's
+        # gradient alone is right across the edge only, not along it. A side refused by the
+        # limits leaves a one-sided difference; both refused, no gradient
+        limits = dict(limit_distance=limit_distance, limit_consistency=limit_consistency,
+                      limit_steepness=limit_steepness,
+                      consistency_threshold=consistency_threshold,
+                      distance_threshold=distance_threshold,
+                      steepness_threshold=steepness_threshold, order=order)
+        y_s = float((y_b, y1, y2)[order])
+        gradient = []
+        for axis, extent in enumerate((x1_extent, x2_extent)):
+            h = EXTRAPOLATION_GRADIENT_STEP * (extent or 1.0)
+            sides = []
+            for sign in (1.0, -1.0):
+                shifted = [x1, x2]
+                shifted[axis] += sign * h
+                y_h = self._extrapolate_point(*shifted, **limits)
+                if y_h is not None and self.log_y:
+                    y_h = np.log10(y_h)
+                sides.append(y_h)
+            if sides[0] is not None and sides[1] is not None:
+                gradient.append((sides[0] - sides[1]) / (2 * h))
+            elif sides[0] is not None or sides[1] is not None:
+                gradient.append((sides[0] - y_s) / h if sides[0] is not None
+                                else (y_s - sides[1]) / h)
+            else:
+                return _failed
+        gradient = np.array(gradient)
 
         if self.log_y:
-            grad_x1x2_ext *= y * np.log(10)
+            gradient *= y * np.log(10)
         if self.log_x1:
-            x1_phys = np.pow(10, x1)
-            grad_x1x2_ext[0] /= (x1_phys * np.log(10))
+            gradient[0] /= (np.pow(10, x1) * np.log(10))
         if self.log_x2:
-            x2_phys = np.pow(10, x2)
-            grad_x1x2_ext[1] /= (x2_phys * np.log(10))
+            gradient[1] /= (np.pow(10, x2) * np.log(10))
 
-        return y, (float(grad_x1x2_ext[0]), float(grad_x1x2_ext[1]))
+        return y, (float(gradient[0]), float(gradient[1]))
 
     def eval(self, x1, x2, tol=1e-10, max_iter=50, threshold=100,
              compute_gradients=False, extrapolate=False,

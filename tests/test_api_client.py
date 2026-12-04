@@ -303,8 +303,9 @@ class LoftedSurfaceTests(unittest.TestCase):
         self.assertAlmostEqual(surface(5.0, 1.0, extrapolate="clamp"), 7.0, places=6)
         self.assertAlmostEqual(surface(5.0, 1.0, extrapolate="linear"), 8.0, places=6)
         self.assertAlmostEqual(surface(5.0, 1.0, extrapolate="polynomial"), 8.0, places=6)
+        ## clamped: flat across the edge, the edge's slope along it (z = 5 + 2 y)
         np.testing.assert_allclose(surface.grad([[5.0, 1.0]], extrapolate="clamp"),
-                                   [[0.0, 0.0]])
+                                   [[0.0, 2.0]], atol=1e-6)
         np.testing.assert_allclose(surface.grad([[5.0, 1.0]], extrapolate="linear"),
                                    [[1.0, 2.0]], atol=1e-6)
         ## a distance limit refuses points too far out (a share of the surface's size)

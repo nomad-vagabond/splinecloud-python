@@ -569,6 +569,27 @@ class TestExtrapolation(unittest.TestCase):
         self.assertIsNotNone(dydx1)
         self.assertIsNotNone(dydx2)
 
+    def test_extrapolated_gradients_are_the_values_own(self):
+        ## beyond an edge the nearest boundary point slides along it as the point moves: the
+        ## gradient follows the extrapolated value along the edge as well as across it
+        x1, x2 = 1.1, 0.3
+        for order in (0, 1, 2):
+            def f(a, b):
+                return self.surf.eval_point(a, b, extrapolate=True, extrapolation_order=order)
+            _y, gradient = self.surf.eval_point(x1, x2, extrapolate=True,
+                                                compute_gradients=True,
+                                                extrapolation_order=order)
+            h = 1e-6
+            expected = [(f(x1 + h, x2) - f(x1 - h, x2)) / (2 * h),
+                        (f(x1, x2 + h) - f(x1, x2 - h)) / (2 * h)]
+            np.testing.assert_allclose(gradient, expected, rtol=1e-5, atol=1e-7,
+                                       err_msg=f"order {order}")
+        ## eval_grid gives the same
+        _X1, _X2, _Y, G1, G2 = self.surf.eval_grid([x1], [x2], extrapolate=True,
+                                                   compute_gradients=True)
+        _y, gradient = self.surf.eval_point(x1, x2, extrapolate=True, compute_gradients=True)
+        np.testing.assert_allclose([G1[0, 0], G2[0, 0]], gradient, atol=1e-12)
+
     def test_point_extrapolate_false_returns_none_outside(self):
         # Call eval_point with extrapolate=False on a point known to be
         # outside the surface domain. Verify None is returned.
@@ -661,9 +682,12 @@ class TestExtrapolation(unittest.TestCase):
         self.assertAlmostEqual(orders[1], y_b + g1 * 0.1, places=6)
         self.assertAlmostEqual(self.surf.eval_point(x1, x2, extrapolate=True), orders[2])
         self.assertNotAlmostEqual(orders[2], orders[1], places=4)   ## the curvature term
+        ## order 0: flat across the edge, the edge's slope along it
+        _y, (_g1, g2_b) = self.surf.eval_point(1.0, x2, compute_gradients=True)
         y, gradient = self.surf.eval_point(x1, x2, extrapolate=True, compute_gradients=True,
                                            extrapolation_order=0)
-        self.assertEqual(gradient, (0.0, 0.0))
+        self.assertAlmostEqual(gradient[0], 0.0, places=6)
+        self.assertAlmostEqual(gradient[1], g2_b, places=6)
 
     def test_g0_continuity_at_boundary(self):
         # Sample a sequence of (x, y) points crossing from inside to outside
