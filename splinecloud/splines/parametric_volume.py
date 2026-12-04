@@ -17,15 +17,18 @@ Evaluation therefore takes w straight from x3 and inverts only the slice at that
 physical; log axes are handled.
 """
 import numpy as np
-from scipy.interpolate import BSpline
+from scipy.interpolate import BSpline, bisplev
 
 from .parametric_surface import ParametricSurface
 
 
 VOLUME_SCHEMA_VERSION = 1
 LOG = "Logarithmic"
+LN10 = np.log(10.0)
 ## cross-sections kept per volume (slices at the most recent w values)
 SLICE_CACHE_SIZE = 64
+## the w step of dy/dx3 where (x1, x2) lie outside the slice (central difference)
+W_STEP = 1e-4
 
 
 class ParametricVolume:
@@ -34,7 +37,8 @@ class ParametricVolume:
 
     - ``eval(x1, x2, x3)``: a float for scalars; for array-likes the outer-product grid,
       shape ``(len(x1), len(x2), len(x3))``, NaN where evaluation is refused
-    - ``eval_point(x1, x2, x3)``: one point (None when refused)
+    - ``eval_point(x1, x2, x3)``: one point (None when refused); with ``compute_gradients``
+      also ``(dy/dx1, dy/dx2, dy/dx3)``
     - ``slice_at(x3)``: the exact surface at x3, a ParametricSurface
 
     Without ``extrapolate``, x3 is clamped to the stations' range, and (x1, x2) outside the
@@ -69,6 +73,11 @@ class ParametricVolume:
         self.scales = list(payload.get("scales") or ["Linear"] * 4)
         self.log_x1, self.log_x2, self.log_x3, self.log_y = (s == LOG for s in self.scales)
         self._slices = {}
+        ## the control net's w-derivative, extended beyond [0, 1] as the slices are (for
+        ## dy/dx3), and the slices' derivative tcks per w
+        self._dw_net = BSpline(self.tw, np.moveaxis(self.cp, 2, 0), self.kw,
+                               extrapolate=True).derivative()
+        self._slice_derivatives = {}
 
     @classmethod
     def from_json(cls, payload):
@@ -98,20 +107,37 @@ class ParametricVolume:
 
     ## ---------------------------------------------------------------- slices
 
+    def _build_slice(self, w):
+        ## the w basis at w (extended beyond [0, 1] for extrapolation)
+        basis = BSpline.design_matrix([w], self.tw, self.kw, extrapolate=True).toarray()[0]
+        cp = np.tensordot(self.cp, basis, axes=(2, 0))               ## (nu, nv, 4)
+        return ParametricSurface(
+            self.tu, self.tv, cp[:, :, [0, 1, 3]], self.ku, self.kv,  ## [x1, x2, y]
+            log_x1=self.log_x1, log_x2=self.log_x2, log_y=self.log_y)
+
     def _slice_at_w(self, w):
         cached = self._slices.get(w)
         if cached is not None:
             return cached
-        ## the w basis at w (extended beyond [0, 1] for extrapolation)
-        basis = BSpline.design_matrix([w], self.tw, self.kw, extrapolate=True).toarray()[0]
-        cp = np.tensordot(self.cp, basis, axes=(2, 0))               ## (nu, nv, 4)
-        surface = ParametricSurface(
-            self.tu, self.tv, cp[:, :, [0, 1, 3]], self.ku, self.kv,  ## [x1, x2, y]
-            log_x1=self.log_x1, log_x2=self.log_x2, log_y=self.log_y)
+        surface = self._build_slice(w)
         if len(self._slices) >= SLICE_CACHE_SIZE:
             self._slices.pop(next(iter(self._slices)))
         self._slices[w] = surface
         return surface
+
+    def _slice_derivative_at_w(self, w):
+        """The w-derivatives of the slice's x1, x2 and y (scaled), as bisplev tcks over the
+        slice's (u, v)."""
+        cached = self._slice_derivatives.get(w)
+        if cached is not None:
+            return cached
+        net = self._dw_net(w)                                           ## (nu, nv, 4)
+        tcks = tuple((self.tu, self.tv, net[:, :, axis].ravel(), self.ku, self.kv)
+                     for axis in (0, 1, 3))                              ## x1, x2, y
+        if len(self._slice_derivatives) >= SLICE_CACHE_SIZE:
+            self._slice_derivatives.pop(next(iter(self._slice_derivatives)))
+        self._slice_derivatives[w] = tcks
+        return tcks
 
     def slice_at(self, x3, extrapolate=False):
         """
@@ -125,21 +151,108 @@ class ParametricVolume:
             raise ValueError(f"x3 = {x3} lies outside the stations' range {self.x3_bounds}")
         return self._slice_at_w(w)
 
+    ## ---------------------------------------------------------------- gradients
+
+    def _scaled_gradient(self, surface, w, u, v):
+        """
+        (dY/dX1, dY/dX2, dY/dX3) at the slice's parameter point (u, v), scaled space (log10
+        on log axes). X1, X2: the slice's gradient, g12 = J^-T [Y_u, Y_v] with
+        J = d(X1, X2)/d(u, v). X3 at fixed (X1, X2): keeping them fixed as w moves takes
+        d(u, v)/dw = -J^-1 [X1_w, X2_w], so dY/dw = Y_w - g12 . [X1_w, X2_w]; X3 is affine
+        in w. None where J is singular.
+        """
+        J = surface._jacobian(u, v)
+        y_uv = np.array([surface._derivative(surface._tck_y, u, v, 1, 0),
+                         surface._derivative(surface._tck_y, u, v, 0, 1)])
+        try:
+            g12 = np.linalg.solve(J.T, y_uv)
+        except np.linalg.LinAlgError:
+            return None
+        x1_w, x2_w, y_w = (float(bisplev(u, v, tck)) for tck in self._slice_derivative_at_w(w))
+        lo, hi = self.x3_range
+        g3 = (y_w - g12[0] * x1_w - g12[1] * x2_w) / (hi - lo)
+        return np.array([g12[0], g12[1], g3])
+
+    def _dx3_to_physical(self, g3, y, x3):
+        """A scaled dY/dX3 in physical units (dy/dx3), at the physical y and x3."""
+        if self.log_y:
+            g3 *= y * LN10
+        if self.log_x3:
+            g3 /= x3 * LN10
+        return float(g3)
+
+    def _gradient_point(self, surface, w, x1, x2, x3, x3_fixed, tol, max_iter, extrapolate,
+                        order, options):
+        """
+        y and (dy/dx1, dy/dx2, dy/dx3) at physical (x1, x2, x3) on the slice at w, physical
+        units; (None, (None, None, None)) where refused. Inside the slice: exact. (x1, x2)
+        outside it: the slice's extrapolated value and gradient, and dy/dx3 the extrapolated
+        value's own (a central difference along w: the nearest boundary point and its
+        Taylor terms move with w). ``x3_fixed`` (x3 clamped to the stations): dy/dx3 = 0.
+        """
+        failed = (None, (None, None, None))
+        sx1 = np.log10(x1) if self.log_x1 else x1
+        sx2 = np.log10(x2) if self.log_x2 else x2
+        solved = surface._solve_uv(sx1, sx2, tol=tol, max_iter=max_iter)
+        if solved is not None:
+            u, v, _J = solved
+            g = self._scaled_gradient(surface, w, u, v)
+            y = float(bisplev(u, v, surface._tck_y))
+            if self.log_y:
+                y = 10.0 ** y
+            if g is None:
+                return y, (np.nan, np.nan, np.nan)
+            if self.log_y:
+                g[:2] *= y * LN10
+            if self.log_x1:
+                g[0] /= x1 * LN10
+            if self.log_x2:
+                g[1] /= x2 * LN10
+            g3 = 0.0 if x3_fixed else self._dx3_to_physical(g[2], y, x3)
+            return y, (float(g[0]), float(g[1]), g3)
+        if not extrapolate:
+            return failed
+
+        y, g12 = surface._extrapolate_point(sx1, sx2, compute_gradients=True, order=order,
+                                            **options)
+        if y is None:
+            return failed
+        if x3_fixed:
+            return y, (g12[0], g12[1], 0.0)
+        ## slices built aside, not cached: two per point would evict the ones in use
+        y_lo, y_hi = (self._build_slice(w_h).eval_point(
+                          x1, x2, tol=tol, max_iter=max_iter, extrapolate=True,
+                          extrapolation_order=order, **options)
+                      for w_h in (w - W_STEP, w + W_STEP))
+        if y_lo is None or y_hi is None:
+            return y, (g12[0], g12[1], np.nan)
+        lo, hi = self.x3_range
+        g3 = (y_hi - y_lo) / (2 * W_STEP) / (hi - lo)                  ## dy/dX3, y physical
+        if self.log_x3:
+            g3 /= x3 * LN10
+        return y, (g12[0], g12[1], float(g3))
+
     ## ---------------------------------------------------------------- evaluation
 
     def eval_point(self, x1, x2, x3, tol=1e-10, max_iter=60, extrapolate=False,
                    w_distance_threshold=0.5,
                    limit_distance=False, limit_consistency=False, limit_steepness=False,
                    consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10,
-                   return_diagnostics=False):
-        """y at one physical (x1, x2, x3); None when extrapolation is refused."""
+                   extrapolation_order=2, compute_gradients=False, return_diagnostics=False):
+        """
+        y at one physical (x1, x2, x3); None when extrapolation is refused. With
+        ``compute_gradients``, ``(y, (dy/dx1, dy/dx2, dy/dx3))``, physical units (None for
+        each where refused): dy/dx3 at fixed (x1, x2), 0 where x3 is clamped to the
+        stations. ``extrapolation_order``: the slice's (x1, x2) extrapolation, 0, 1 or 2.
+        """
         w = self.x3_to_w(x3)
         w_dist = self._w_distance(w)
         if not extrapolate:
             w = min(max(w, 0.0), 1.0)
         elif w_dist > w_distance_threshold:
             diagnostics = {"w": w, "w_extrapolated": True, "refused": True}
-            return (None, diagnostics) if return_diagnostics else None
+            result = (None, (None, None, None)) if compute_gradients else None
+            return (result, diagnostics) if return_diagnostics else result
 
         options = {}
         if extrapolate:
@@ -148,18 +261,28 @@ class ParametricVolume:
                            consistency_threshold=consistency_threshold,
                            distance_threshold=distance_threshold,
                            steepness_threshold=steepness_threshold)
-        y = self._slice_at_w(w).eval_point(x1, x2, tol=tol, max_iter=max_iter,
-                                           extrapolate=extrapolate, **options)
+        surface = self._slice_at_w(w)
+        if compute_gradients:
+            result = self._gradient_point(surface, w, x1, x2, x3,
+                                          x3_fixed=not extrapolate and w_dist > 0.0,
+                                          tol=tol, max_iter=max_iter, extrapolate=extrapolate,
+                                          order=extrapolation_order, options=options)
+            y = result[0]
+        else:
+            result = y = surface.eval_point(x1, x2, tol=tol, max_iter=max_iter,
+                                            extrapolate=extrapolate,
+                                            extrapolation_order=extrapolation_order,
+                                            **options)
         if return_diagnostics:
-            return y, {"w": w, "w_extrapolated": bool(extrapolate and w_dist > 0.0),
-                       "refused": y is None}
-        return y
+            return result, {"w": w, "w_extrapolated": bool(extrapolate and w_dist > 0.0),
+                            "refused": y is None}
+        return result
 
     def eval(self, x1, x2, x3, tol=1e-10, max_iter=60, extrapolate=False,
              w_distance_threshold=0.5,
              limit_distance=False, limit_consistency=False, limit_steepness=False,
              consistency_threshold=0.5, distance_threshold=0.5, steepness_threshold=10,
-             return_diagnostics=False):
+             extrapolation_order=2, return_diagnostics=False):
         """
         y at physical (x1, x2, x3): a float for three scalars, else the outer-product grid
         of the inputs (scalars count as length 1), shape ``(len(x1), len(x2), len(x3))``,
@@ -172,7 +295,8 @@ class ParametricVolume:
                       limit_steepness=limit_steepness,
                       consistency_threshold=consistency_threshold,
                       distance_threshold=distance_threshold,
-                      steepness_threshold=steepness_threshold)
+                      steepness_threshold=steepness_threshold,
+                      extrapolation_order=extrapolation_order)
         if not any(hasattr(x, "__iter__") for x in (x1, x2, x3)):
             return self.eval_point(x1, x2, x3, return_diagnostics=return_diagnostics,
                                    **params)

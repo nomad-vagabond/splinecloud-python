@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splinecloud"
-version = "2.0.0"
+version = "2.1.0"
 description = "SplineCloud client for Python: load and evaluate spline models and data."
 readme = "README.md"
 authors = [{ name = "Vadym Pasko", email = "vadym@splinecloud.com" }]

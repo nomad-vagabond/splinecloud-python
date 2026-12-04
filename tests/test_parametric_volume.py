@@ -46,6 +46,31 @@ def interior_points(surface, n=12, seed=3):
     return points
 
 
+def finite_difference(f, point, rel_step=1e-6):
+    """The central-difference gradient of f(*point)."""
+    gradient = []
+    for i, value in enumerate(point):
+        h = rel_step * max(abs(value), 1e-3)
+        ahead, behind = list(point), list(point)
+        ahead[i] += h
+        behind[i] -= h
+        gradient.append((f(*ahead) - f(*behind)) / (2 * h))
+    return np.array(gradient)
+
+
+def affine_payload():
+    """A volume with y = 1 + x1 + 2 x2 + 3 x3 on [0, 1] x [0, 1] x [2, 4]: bilinear in
+    (u, v), linear in w, so every policy's extension is exact."""
+    corners = (0.0, 1.0)
+    cp = [[[[x1, x2, x3, 1 + x1 + 2 * x2 + 3 * x3] for x3 in (2.0, 4.0)]
+           for x2 in corners] for x1 in corners]
+    knots = [0.0, 0.0, 1.0, 1.0]
+    return {"v": 1, "nx": 3, "ny": 1, "form": "parametric", "tu": knots, "tv": knots,
+            "tw": knots, "ku": 1, "kv": 1, "kw": 1, "cp": cp,
+            "w": np.ones((2, 2, 2)).tolist(), "x3_range": [2.0, 4.0],
+            "scales": ["Linear"] * 4}
+
+
 class ServerVolumeTests(unittest.TestCase):
     """The client reads the server's volumes as the server does."""
 
@@ -130,6 +155,33 @@ class ServerVolumeTests(unittest.TestCase):
         self.assertTrue(diagnostics["w_extrapolated"])
         self.assertIsNone(volume.eval_point(0.5, 0.6, 30.0, extrapolate=True))
         self.assertTrue(np.isnan(volume.eval([0.5], 0.6, 30.0, extrapolate=True)[0, 0, 0]))
+
+    def test_gradients_match_finite_differences(self):
+        ## inside, beyond the stations, beyond the cross-section, and both: the gradient of
+        ## the value the evaluator returns, on a linear and a logarithmic x3 axis
+        cases = [((0.5, 0.6, 9.0), False), ((0.3, 0.7, 12.6), True),
+                 ((1.2, 0.6, 9.0), True), ((1.2, 0.6, 12.6), True)]
+        for scale in ("Linear", "Logarithmic"):
+            volume = self.volume(scale)
+            for point, extrapolate in cases:
+                for order in (1, 2):
+                    def f(*p):
+                        return volume.eval_point(*p, extrapolate=extrapolate,
+                                                 extrapolation_order=order)
+                    y, gradient = volume.eval_point(*point, extrapolate=extrapolate,
+                                                    extrapolation_order=order,
+                                                    compute_gradients=True)
+                    self.assertAlmostEqual(y, f(*point), delta=1e-12)
+                    np.testing.assert_allclose(gradient, finite_difference(f, point),
+                                               rtol=1e-5, atol=1e-7,
+                                               err_msg=f"{scale} {point} order {order}")
+        ## x3 clamped (no extrapolation): y doesn't change along x3 beyond the stations
+        _y, gradient = self.volume().eval_point(0.5, 0.6, 14.0, compute_gradients=True)
+        self.assertEqual(gradient[2], 0.0)
+        ## refused
+        self.assertEqual(self.volume().eval_point(0.5, 0.6, 30.0, extrapolate=True,
+                                                  compute_gradients=True),
+                         (None, (None, None, None)))
 
     def test_payload_checks(self):
         payload = self.fixture["volumes"]["Linear"]["payload"]
@@ -231,10 +283,59 @@ class VolumeModelTests(unittest.TestCase):
                                volume(0.5, 0.6, 9.0), delta=1e-9)
         grid = volume.eval_grid([0.5], [0.6], [9.0, 14.0])
         self.assertTrue(np.isfinite(grid[0, 0, 0]) and np.isnan(grid[0, 0, 1]))
-        with self.assertRaises(ValueError):
-            volume(0.5, 0.6, 9.0, extrapolate="linear")
-        with self.assertRaises(ValueError):
-            load_model("hsf_volume000001", extrapolate="linear")
+
+    @responses.activate
+    def test_grad(self):
+        volume = self._load()
+        points = [[0.2, 0.6, 7.0], [0.5, 0.4, 9.0], [0.8, 0.9, 11.5]]
+        gradient = volume.grad(points)
+        self.assertEqual(gradient.shape, (3, 3))
+        for point, row in zip(points, gradient):
+            np.testing.assert_allclose(row, finite_difference(volume, point), rtol=1e-5,
+                                       atol=1e-7)
+        ## beyond the stations, by policy: NaN, flat along x3, the volume continued
+        self.assertTrue(np.isnan(volume.grad([[0.5, 0.6, 14.0]])).all())
+        clamped = volume.grad([[0.5, 0.6, 14.0]], extrapolate="clamp")[0]
+        np.testing.assert_allclose(clamped, volume.grad([[0.5, 0.6, 12.0]])[0][:2].tolist()
+                                   + [0.0], atol=1e-9)
+        for point in ([0.5, 0.6, 13.0], [1.2, 0.6, 13.0], [-0.2, 0.6, 9.0]):
+            np.testing.assert_allclose(
+                volume.grad([point], extrapolate="polynomial")[0],
+                finite_difference(lambda *p: volume(*p, extrapolate="polynomial"), point),
+                rtol=1e-5, atol=1e-7)
+        self.assertTrue(np.isnan(volume.grad([[0.5, 0.6, 30.0]],
+                                             extrapolate="polynomial")).all())
+
+    @responses.activate
+    def test_linear_beyond_the_stations(self):
+        volume = self._load(extrapolate="linear")
+        self.assertEqual(volume.extrapolate, "linear")
+        for x1 in (0.5, 1.2):                       ## inside the cross-section, and beyond
+            for end, sign in ((12.0, 1.0), (6.0, -1.0)):
+                ## continuous at the stations' ends, in value and in dy/dx3
+                inside, outside = end - sign * 1e-6, end + sign * 1e-6
+                self.assertAlmostEqual(volume(x1, 0.6, inside), volume(x1, 0.6, outside),
+                                       delta=1e-5)
+                self.assertAlmostEqual(volume.grad([[x1, 0.6, inside]])[0, 2],
+                                       volume.grad([[x1, 0.6, outside]])[0, 2], delta=1e-4)
+                ## a straight line along x3, its gradient the value's own
+                far = end + sign * 3.0
+                step = volume(x1, 0.6, end + sign * 1.5) - volume(x1, 0.6, end)
+                self.assertAlmostEqual(volume(x1, 0.6, far) - volume(x1, 0.6, end),
+                                       2 * step, delta=1e-9)
+                np.testing.assert_allclose(volume.grad([[x1, 0.6, far]])[0],
+                                           finite_difference(volume, (x1, 0.6, far)),
+                                           rtol=1e-4, atol=1e-6)
+        ## not limited by max_x3_distance
+        self.assertTrue(np.isfinite(volume(0.5, 0.6, 40.0)))
+        grid = volume.eval_grid([0.3, 1.2], [0.6], [9.0, 14.0, 4.0])
+        np.testing.assert_allclose(grid, [[[volume(x1, 0.6, x3) for x3 in (9.0, 14.0, 4.0)]]
+                                          for x1 in (0.3, 1.2)], atol=1e-12)
+        ## a cross-section beyond the stations isn't a parametric surface under "linear"
+        with self.assertRaises(NotImplementedError):
+            volume.slice_at(14.0)
+        self.assertAlmostEqual(volume.slice_at(9.0)(0.5, 0.6), volume(0.5, 0.6, 9.0),
+                               delta=1e-12)
 
     @responses.activate
     def test_slices(self):
@@ -250,8 +351,6 @@ class VolumeModelTests(unittest.TestCase):
                                volume(0.5, 0.6, 12.0), delta=1e-12)
         with self.assertRaises(NotImplementedError):
             volume.slice({0: 0.5})
-        with self.assertRaises(NotImplementedError):
-            volume.grad([[0.5, 0.6, 9.0]])
 
     @responses.activate
     def test_station_surfaces(self):
@@ -287,3 +386,31 @@ class VolumeModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AffineVolumeTests(unittest.TestCase):
+    """y = 1 + x1 + 2 x2 + 3 x3: the values and gradients of every policy are known."""
+
+    def setUp(self):
+        response = volume_response()
+        response["spline"] = affine_payload()
+        self.volume = SplineHyperSurface(response)
+
+    def check(self, point, policy, y, gradient):
+        self.assertAlmostEqual(self.volume(*point, extrapolate=policy), y, places=8)
+        np.testing.assert_allclose(self.volume.grad([point], extrapolate=policy)[0], gradient,
+                                   atol=1e-5)
+
+    def test_inside(self):
+        self.check([0.25, 0.5, 3.0], "none", 11.25, [1.0, 2.0, 3.0])
+
+    def test_beyond_the_stations(self):
+        for policy in ("linear", "polynomial"):
+            self.check([0.25, 0.5, 4.8], policy, 16.65, [1.0, 2.0, 3.0])
+            self.check([0.25, 0.5, 1.5], policy, 6.75, [1.0, 2.0, 3.0])
+        self.check([0.25, 0.5, 4.8], "clamp", 14.25, [1.0, 2.0, 0.0])
+
+    def test_beyond_the_stations_and_the_cross_section(self):
+        self.check([1.5, 0.5, 4.8], "linear", 17.9, [1.0, 2.0, 3.0])
+        ## clamped in both: the corner edge's value, flat across it, its slope along it
+        self.check([1.5, 0.5, 4.8], "clamp", 15.0, [0.0, 2.0, 0.0])

@@ -76,7 +76,7 @@ Values in and out are always physical: on logarithmic axes the spline is fitted 
 - Every call takes `extrapolate=` and, for parametric surfaces and volumes, the [tuning arguments](#tuning-arguments-of-parametric-models). Unknown keyword arguments raise `TypeError`.
 - Points the model doesn't reach give NaN.
 - `slice` keeps the order of the free inputs and returns a `SplineCurve`, `SplineSurface` or `SplineHyperSurface` (with no `uid`; its `name` says what was fixed). Slicing an explicit model is exact: the fixed inputs are contracted with their B-spline basis. At least one input must stay free, and the fixed values must lie in the domain.
-- Not available yet: `grad` of a lofted volume, `slice` of a parametric surface, and `slice` of a lofted volume along x1 or x2 (`NotImplementedError`).
+- Not available yet: `slice` of a parametric surface, and `slice` of a lofted volume along x1 or x2 (`NotImplementedError`).
 
 ## Extrapolation
 
@@ -88,12 +88,12 @@ Values in and out are always physical: on logarithmic axes the spline is fitted 
 |---|---|---|---|---|
 | `"none"` | NaN outside the domain | NaN beyond the ends | NaN outside | NaN beyond the stations or outside a cross-section |
 | `"clamp"` | the value at the nearest domain point | the end's value | the value at the nearest boundary point | the outermost station's cross-section; clamped within it |
-| `"linear"` | first-order Taylor expansion from the nearest domain point | the end's tangent | first-order Taylor expansion from the nearest boundary point | not available (`ValueError`) |
+| `"linear"` | first-order Taylor expansion from the nearest domain point | the end's tangent | first-order Taylor expansion from the nearest boundary point | the tangent along x3 at the outermost station, at every (x1, x2), with no distance limit; first order within a cross-section |
 | `"polynomial"` | the edge polynomial pieces continued | x(t) and y(t) continued | second-order Taylor expansion from the nearest boundary point | the volume continued along x3, up to `max_x3_distance`; second order within a cross-section |
 
 On logarithmic axes, `"linear"` is linear in log10 space, so it continues a power law exactly.
 
-Gradients beyond the domain follow the same policy: `"clamp"` gives 0 along the inputs beyond the domain, `"linear"` the gradient at the nearest domain (or boundary) point, `"polynomial"` the gradient of the continued spline.
+Gradients beyond the domain are the derivatives of the extrapolated values: `"clamp"` gives 0 across the domain's edge and the edge's slope along it, `"linear"` the tangent's slope, `"polynomial"` the gradient of the continued spline. Beyond a parametric surface's boundary (and a lofted volume's cross-section) they are central differences of the extrapolated value, about four times the cost of the value: the nearest boundary point moves with the inputs, so the boundary's own gradient is right across the edge only.
 
 Extrapolation has nothing to check it against: use it near the domain, and look at what it gives. The lofted volume example in the README goes below zero a few units of `AR` beyond its first station.
 
@@ -194,7 +194,15 @@ A lofted volume is a parametric `SplineHyperSurface` (`form == "parametric"`) wi
 | `domain` | the stations' cross-sections' bounding box, and the stations' x3 range |
 | `fit_status` | `"pending"` when a station changed after the volume was built |
 
-Beyond the outermost stations the volume follows the extrapolation policy (see [Extrapolation](#extrapolation)): NaN by default, the outermost station's cross-section with `"clamp"`, the volume continued with `"polynomial"` (up to `max_x3_distance`). `slice_at` follows the same policy, raising `ValueError` where it refuses.
+Beyond the outermost stations the volume follows the extrapolation policy (see [Extrapolation](#extrapolation)): NaN by default, the outermost station's cross-section with `"clamp"`, the volume continued with `"polynomial"` (up to `max_x3_distance`), the tangent along x3 with `"linear"`: y = y_e + dy/dx3_e (x3 - x3_e) at each (x1, x2), e on the outermost station (in log10 space on logarithmic axes).
+
+`grad` gives dy/dx1 and dy/dx2 on the cross-section at x3, and dy/dx3 at fixed (x1, x2). Inside the stations and the cross-sections it is exact; with `"clamp"` dy/dx3 is 0 beyond the stations.
+
+`slice_at` follows the same policy, raising `ValueError` where it refuses. It always returns an exact parametric surface, so under `"linear"` it raises `NotImplementedError` beyond the stations, where the tangent along x3 at fixed (x1, x2) is no parametric surface. Evaluate the volume there instead:
+
+```python
+section = vol.eval_grid(eta_values, tr_values, [14.0], extrapolate="linear")[:, :, 0]
+```
 
 ## Data and accuracy
 
@@ -219,6 +227,6 @@ The models wrap evaluators from `splinecloud.splines`, available as `model.splin
 | `ExplicitCurve` | | a one-input `ExplicitSpline` with the 1.x curve interface |
 | `ParametricCurve` | parametric curves | `eval(x, extrapolate=False)` by inverting x(t); `spline(t)` gives `(x, y)` at parameters `t` |
 | `ParametricSurface` | parametric surfaces | `eval_point(x1, x2, ...)`, `eval_grid(x1_vals, x2_vals, ...)` (returns `X1, X2, Y`), with the 1.x tuning arguments (`limit_distance` with `distance_threshold`, and so on) and `extrapolation_order` (0, 1, 2); `spline(u, v)` gives `(x1, x2, y)` at parameters `u, v` |
-| `ParametricVolume` | lofted volumes | `eval_point`, `eval`, `slice_at(x3)` (a `ParametricSurface`), `x3_bounds`, `kw` (the degree along x3) |
+| `ParametricVolume` | lofted volumes | `eval_point` (with `compute_gradients=True`: `(y, (dy/dx1, dy/dx2, dy/dx3))`), `eval`, both with `extrapolation_order` (0, 1, 2) for the cross-sections; `slice_at(x3)` (a `ParametricSurface`), `x3_bounds`, `kw` (the degree along x3) |
 
 Weighted B-splines (NURBS) aren't supported.

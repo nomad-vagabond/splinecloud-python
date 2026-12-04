@@ -74,13 +74,13 @@ On logarithmic axes (`scales`) the spline is fitted in log10 of the values; ever
 
 Lofted volumes also have `slice_at(x3)` (the exact cross-section at x3) and `load_station_surfaces()`.
 
-**Not supported yet** (they raise `NotImplementedError`): `grad` of lofted volumes, and `slice` of parametric surfaces and of lofted volumes along x1 or x2 (along x3, use `slice_at`).
+**Not supported yet** (they raise `NotImplementedError`): `slice` of parametric surfaces and of lofted volumes along x1 or x2 (along x3, use `slice_at`).
 
 ### Common parameters
 
 - **`extrapolate`** - what the model gives outside its domain, on `model(...)`, `eval`, `eval_grid`, `grad` and `slice_at`, or as the model's default when passed to `load_model(uid, extrapolate=...)`:
   - `"none"`: NaN (the default, unless SplineCloud suggests another policy for the model);
-  - `"linear"`: the tangent at the nearest point of the domain (not for lofted volumes);
+  - `"linear"`: the tangent at the nearest point of the domain;
   - `"clamp"`: the value at the nearest point of the domain;
   - `"polynomial"`: the spline continued.
 - **Tuning arguments of parametric models** - `tol`, `max_iter`, `max_distance`, `max_curvature_ratio`, `max_steepness` and `max_x3_distance`, on the same calls, for parametric surfaces and lofted volumes only (other models raise `TypeError`): see the [reference](docs/REFERENCE.md#tuning-arguments-of-parametric-models).
@@ -111,8 +111,8 @@ Both have the same interface; they differ in speed and in a few features:
 |---|---|---|
 | Models | curves of data ordered in x; surfaces and hypersurfaces fitted to tables | curves fine-tuned by adjusting control polygons or fitted to data not ordered in x; lofted surfaces; lofted volumes |
 | Evaluation | direct: about 1-2 µs per point | an inversion per point: about 30-500 µs per point |
-| Gradients (`grad`) | exact: the spline's derivative | exact: from the parametric map's derivatives; not yet for lofted volumes |
-| Extrapolation | all four policies | all four, except `"linear"` for lofted volumes |
+| Gradients (`grad`) | exact: the spline's derivative | exact inside the domain: from the parametric map's derivatives |
+| Extrapolation | all four policies | all four |
 | `slice` | any inputs | lofted volumes along x3 (`slice_at`); not yet otherwise |
 | Tuning arguments | - | parametric surfaces and lofted volumes |
 
@@ -309,6 +309,9 @@ chart(0.5, 0.6)                            # 0.6708
 vol(0.5, 0.6, 14.0)                        # nan: beyond the last station
 vol(0.5, 0.6, 14.0, extrapolate="clamp")   # 0.8402: the last station's value
 vol(0.5, 0.6, 14.0, extrapolate="polynomial")   # 0.9516: the volume continued
+vol(0.5, 0.6, 14.0, extrapolate="linear")  # 0.9383: the tangent along AR at the last station
+
+vol.grad([[0.5, 0.6, 9.0]])                # [[-0.0462, 0.2329, 0.0743]]: per eta, TR, AR
 
 stations = vol.load_station_surfaces()     # the stations' surfaces, in AR order
 labels, data = vol.load_data()             # the stations' points, each with its AR
@@ -337,7 +340,7 @@ The [examples](examples) folder has a notebook for each kind of model:
 - `load_explicit_surface.ipynb` - explicit surfaces: a grid table, a chart with a logarithmic axis, a measured height map and its extrema;
 - `load_hypersurface.ipynb` - hypersurfaces with 3 inputs: slices, a maximum, solving for an input;
 - `load_hypersurface_4d.ipynb` - hypersurfaces with 4 inputs: sensitivity, effects, probe grids, sizing a pipe, a maximum checked against the data;
-- `load_lofted_volume.ipynb` - a lofted volume: stations, cross-sections, beyond the stations;
+- `load_lofted_volume.ipynb` - a lofted volume: stations, cross-sections, beyond the stations, gradients;
 - `subset_load_example.ipynb` - load data.
 
 ## Migrating from splinecloud-scipy

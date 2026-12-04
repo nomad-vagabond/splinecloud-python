@@ -34,6 +34,10 @@ PARAMETRIC_SURFACE_VERSION = 1
 SURFACE_EXTRAPOLATION_ORDER = {"clamp": 0, "linear": 1, "polynomial": 2}
 ## points this close to a range's end (a share of the range) count as inside it
 RANGE_RTOL = 1e-12
+LN10 = math.log(10.0)
+## lofted volumes, "linear" beyond the stations: the step of dy/dx3's own x1, x2 derivatives
+## (central differences), a share of the cross-section's extent along each input
+LINEAR_X3_GRADIENT_STEP = 1e-5
 
 ## the tuning arguments of parametric evaluation and their defaults; None = no limit
 SURFACE_OPTIONS = {"tol": 1e-10, "max_iter": 50, "max_distance": None,
@@ -620,12 +624,6 @@ class SplineHyperSurface(_Model):
         self.stations = list(data.get("stations") or [])
         self._station_surfaces = None
 
-    def _unsupported_policies(self):
-        return ("linear",) if self.form == PARAMETRIC else ()
-
-    def _what(self):
-        return "lofted volumes" if self.form == PARAMETRIC else super()._what()
-
     def _option_defaults(self):
         return VOLUME_OPTIONS if self.form == PARAMETRIC else {}
 
@@ -637,12 +635,13 @@ class SplineHyperSurface(_Model):
         return [station["x3"] for station in self.stations]
 
     def _x3_used(self, x3, policy, options):
-        """The x3 to slice at, or None where the policy refuses x3 beyond the stations."""
+        """The x3 to slice at, or None where the policy refuses x3 beyond the stations;
+        "clamp" and "linear" take the nearest end of the stations' range."""
         w = self.spline.x3_to_w(x3)
         beyond = -w if w < 0 else w - 1.0
         if beyond <= RANGE_RTOL:
             return x3
-        if policy == "clamp":
+        if policy in ("clamp", "linear"):
             return min(max(x3, self.spline.x3_bounds[0]), self.spline.x3_bounds[1])
         if policy == "polynomial" and beyond <= options["max_x3_distance"]:
             return x3
@@ -652,16 +651,91 @@ class SplineHyperSurface(_Model):
         return dict(_surface_options(options), extrapolate=policy != "none",
                     extrapolation_order=SURFACE_EXTRAPOLATION_ORDER.get(policy, 2))
 
+    ## "linear" beyond the stations: the first-order Taylor step along x3 from the nearest
+    ## end of the stations' range, in scaled space (log10 on log axes), as curves and
+    ## surfaces extrapolate
+
+    def _scaled(self, value, axis):
+        return math.log10(value) if self.scales[axis] == LOG else value
+
+    def _to_scaled_slopes(self, y, gradient, point):
+        """A physical gradient at a physical point in scaled space (dY/dX_i)."""
+        slopes = np.array(gradient, dtype=float)
+        if self.scales[3] == LOG:
+            slopes /= y * LN10
+        for axis in range(3):
+            if self.scales[axis] == LOG:
+                slopes[axis] *= point[axis] * LN10
+        return slopes
+
+    def _boundary_slopes(self, x1, x2, x3_end, args):
+        """Y and (dY/dX1, dY/dX2, dY/dX3) at (x1, x2) on the station at x3_end, scaled;
+        None where refused."""
+        y, gradient = self.spline.eval_point(x1, x2, x3_end, compute_gradients=True,
+                                             w_distance_threshold=np.inf, **args)
+        if y is None or any(g is None or not np.isfinite(g) for g in gradient):
+            return None
+        return self._scaled(y, 3), self._to_scaled_slopes(y, gradient, (x1, x2, x3_end))
+
+    def _linear_x3(self, x1, x2, x3, x3_end, args, compute_gradients=False):
+        """
+        y beyond the stations under "linear": Y = Y_e + dY/dX3_e (X3 - X3_e), where e is the
+        point at (x1, x2) on the nearest station. With ``compute_gradients`` also the
+        physical gradient: dY/dX3 is dY/dX3_e, and dY/dX1, dY/dX2 take dY/dX3_e's own
+        change with them (central differences). None (gradient: NaN) where refused.
+        """
+        boundary = self._boundary_slopes(x1, x2, x3_end, args)
+        if boundary is None:
+            return (None, np.full(3, np.nan)) if compute_gradients else None
+        y_e, slopes = boundary
+        step = self._scaled(x3, 2) - self._scaled(x3_end, 2)
+        y = y_e + slopes[2] * step
+        if self.scales[3] == LOG:
+            y = 10.0 ** y
+        if not compute_gradients:
+            return y
+
+        scaled = [self._scaled(x1, 0), self._scaled(x2, 1)]
+        extent = self.spline.slice_at(x3_end)._extent
+        total = slopes.copy()
+        for axis in range(2):
+            h = LINEAR_X3_GRADIENT_STEP * (extent[axis] or 1.0)
+            ends = []
+            for sign in (1.0, -1.0):
+                shifted = list(scaled)
+                shifted[axis] += sign * h
+                physical = [10.0 ** v if self.scales[i] == LOG else v
+                            for i, v in enumerate(shifted)]
+                side = self._boundary_slopes(*physical, x3_end, args)
+                ends.append(None if side is None else side[1][2])
+            if ends[0] is not None and ends[1] is not None:
+                total[axis] += step * (ends[0] - ends[1]) / (2 * h)
+            elif ends[0] is not None or ends[1] is not None:
+                total[axis] += step * ((ends[0] - slopes[2]) / h if ends[0] is not None
+                                       else (slopes[2] - ends[1]) / h)
+            else:
+                total[axis] = np.nan
+
+        ## back to physical units at the point
+        gradient = total * (y * LN10 if self.scales[3] == LOG else 1.0)
+        for axis, value in enumerate((x1, x2, x3)):
+            if self.scales[axis] == LOG:
+                gradient[axis] /= value * LN10
+        return y, gradient
+
     def _eval(self, points, policy, options):
         if self.form == EXPLICIT:
             return self._explicit_eval(points, policy, options)
         args = self._section_args(policy, options)
         y = np.full(len(points), np.nan)
         for i, (x1, x2, x3) in enumerate(points):
-            x3 = self._x3_used(x3, policy, options)
-            if x3 is None:
+            used = self._x3_used(x3, policy, options)
+            if used is None:
                 continue
-            value = self.spline.slice_at(x3, extrapolate=True).eval_point(x1, x2, **args)
+            if policy == "linear" and used != x3:
+                value = self._linear_x3(x1, x2, x3, used, args)
+            else:
+                value = self.spline.slice_at(used, extrapolate=True).eval_point(x1, x2, **args)
             if value is not None:
                 y[i] = value
         return y
@@ -672,16 +746,47 @@ class SplineHyperSurface(_Model):
         args = self._section_args(policy, options)
         Y = np.full([len(a) for a in axes], np.nan)
         for k, x3 in enumerate(axes[2]):
-            x3 = self._x3_used(x3, policy, options)
-            if x3 is not None:
-                section = self.spline.slice_at(x3, extrapolate=True)
+            used = self._x3_used(x3, policy, options)
+            if used is None:
+                continue
+            if policy == "linear" and used != x3:
+                for i, j in np.ndindex(len(axes[0]), len(axes[1])):
+                    value = self._linear_x3(axes[0][i], axes[1][j], x3, used, args)
+                    if value is not None:
+                        Y[i, j, k] = value
+            else:
+                section = self.spline.slice_at(used, extrapolate=True)
                 Y[:, :, k] = section.eval_grid(axes[0], axes[1], **args)[2]
         return Y
 
     def _grad(self, points, policy, options):
+        """
+        Lofted volumes: dy/dx1, dy/dx2 from the cross-section at x3 (its extrapolated
+        gradient beyond its (x1, x2) range), dy/dx3 at fixed (x1, x2). Beyond the stations
+        "polynomial" gives the extended polynomial's derivative, "clamp" dy/dx3 = 0 (y no
+        longer depends on x3), "linear" the Taylor step's (see _linear_x3); NaN where the
+        point is refused.
+        """
         if self.form == EXPLICIT:
             return self._explicit_grad(points, policy, options)
-        raise NotImplementedError("Gradients of lofted volumes aren't supported yet")
+        args = self._section_args(policy, options)
+        g = np.full((len(points), 3), np.nan)
+        for i, (x1, x2, x3) in enumerate(points):
+            used = self._x3_used(x3, policy, options)
+            if used is None:
+                continue
+            if policy == "linear" and used != x3:
+                g[i] = self._linear_x3(x1, x2, x3, used, args, compute_gradients=True)[1]
+                continue
+            ## _x3_used has checked the distance beyond the stations already
+            value, gradient = self.spline.eval_point(x1, x2, used, compute_gradients=True,
+                                                     w_distance_threshold=np.inf, **args)
+            if value is None:
+                continue
+            g[i] = [np.nan if d is None else d for d in gradient]
+            if used != x3:
+                g[i, 2] = 0.0
+        return g
 
     def _slice(self, fixed):
         if self.form == EXPLICIT:
@@ -695,7 +800,9 @@ class SplineHyperSurface(_Model):
         The lofted volume's exact cross-section at x3, a parametric SplineSurface over
         (x1, x2). Beyond the stations it follows the extrapolation policy: "none" raises
         ValueError, "clamp" gives the outermost station's surface, "polynomial" extends
-        the volume (up to ``max_x3_distance`` of the stations' range).
+        the volume (up to ``max_x3_distance`` of the stations' range). "linear" raises
+        NotImplementedError there: its step along x3 at fixed (x1, x2) isn't a parametric
+        surface (evaluate the volume instead).
         """
         if self.form != PARAMETRIC:
             raise ValueError("slice_at is for lofted volumes: use slice({input: value})")
@@ -705,6 +812,12 @@ class SplineHyperSurface(_Model):
         if used is None:
             raise ValueError(f"x3 = {x3:g} lies beyond the stations "
                              f"{tuple(self.spline.x3_bounds)} (extrapolate={policy!r})")
+        if policy == "linear" and used != x3:
+            raise NotImplementedError(
+                f"x3 = {x3:g} lies beyond the stations {tuple(self.spline.x3_bounds)}: a "
+                "lofted volume's linear extension isn't a parametric surface there. Evaluate "
+                "the volume (eval, eval_grid), or slice with extrapolate='clamp' or "
+                "'polynomial'")
         section = self.spline.slice_at(used, extrapolate=True)
         label = self.input_labels[2]
         return SplineSurface._derived(
